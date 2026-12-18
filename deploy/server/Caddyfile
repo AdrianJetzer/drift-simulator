@@ -1,0 +1,13 @@
+# Drift-Simulator: liefert nur die statischen Dateien aus. TLS macht der vordere Caddy des Servers.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:80 {
+	root * /srv
+	# Immer nachfragen, ob sich eine Datei geändert hat: nach einem Deploy gilt sofort der neue Stand.
+	header Cache-Control "no-cache"
+	file_server
+}

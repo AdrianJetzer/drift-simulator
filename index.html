@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drift-Simulator</title>
+<style>
+  :root {
+    --bg: #14171b; --panel: #1b1f25; --line: #2c323a; --text: #e8ebef; --muted: #8d96a3;
+    --accent: #ffb400; --good: #4cc26a; --warn: #ffb400; --bad: #ff4d3d;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text); overflow: hidden;
+    font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  #app { display: flex; height: 100%; }
+  #stage { position: relative; flex: 1; min-width: 0; background: #47763a; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .card {
+    position: absolute; background: rgba(15, 18, 22, 0.72); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(4px); pointer-events: none;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  #hudSpeedCard { left: 14px; top: 14px; min-width: 190px; }
+  #hudSpeed { font-size: 44px; font-weight: 700; line-height: 1; }
+  #hudSpeed small { font-size: 15px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+  .kv { display: flex; justify-content: space-between; gap: 18px; margin-top: 6px; color: var(--muted); }
+  .kv b { color: var(--text); font-weight: 600; }
+  #hudDrift {
+    margin-top: 8px; text-align: center; font-weight: 800; letter-spacing: 0.18em; padding: 3px 0;
+    border-radius: 6px; background: var(--accent); color: #1a1300; visibility: hidden;
+  }
+  #hudDrift.on { visibility: visible; }
+  #hudMsg {
+    position: absolute; left: 50%; top: 64px; transform: translateX(-50%); padding: 8px 18px; border-radius: 8px;
+    background: rgba(15, 18, 22, 0.8); color: var(--accent); font-weight: 700; font-size: 18px; white-space: nowrap;
+    opacity: 0; transition: opacity 0.25s; pointer-events: none;
+  }
+  #hudMsg.on { opacity: 1; }
+
+  .lapline { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.12); }
+  #hudBest { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  #miniCard { right: 14px; top: 58px; padding: 6px; }
+  #minimap { display: block; width: 210px; height: 140px; }
+
+  #teleCard { left: 14px; bottom: 14px; }
+  .tele-row { display: flex; gap: 14px; align-items: center; }
+  #gmeter { width: 116px; height: 116px; display: block; }
+  .bars { display: grid; grid-template-columns: auto 130px; gap: 6px 8px; align-items: center; color: var(--muted); font-size: 12px; }
+  .bar { position: relative; height: 10px; background: rgba(255,255,255,0.1); border-radius: 5px; overflow: hidden; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--good); border-radius: 5px; }
+  .bar.limit::after { content: ""; position: absolute; left: 40%; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,0.7); }
+  .bar.steer i { width: 8px; margin-left: -4px; left: 50%; background: var(--text); }
+  #barThr { background: var(--good); } #barBrk { background: var(--bad); }
+  .bar.thirds { background-image: linear-gradient(90deg, transparent 32.5%, rgba(255,255,255,0.6) 32.5%, rgba(255,255,255,0.6) 34%, transparent 34%, transparent 65.8%, rgba(255,255,255,0.6) 65.8%, rgba(255,255,255,0.6) 67.3%, transparent 67.3%); }
+  body.mode-arcade .only-sim, body.mode-sim .only-arcade { display: none; }
+  .seg { display: flex; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; border-radius: 0; background: #20252c; color: var(--muted); font-weight: 600; }
+  .seg button.active { background: var(--accent); color: #1a1300; }
+
+  #padStatus { color: var(--text); font-weight: 600; font-size: 12px; margin-top: 8px; }
+  #padStatus.off { color: var(--warn); }
+
+  #stageButtons { position: absolute; right: 14px; top: 14px; display: flex; gap: 8px; }
+  button, select {
+    font: inherit; color: var(--text); background: #262c34; border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 11px; cursor: pointer;
+  }
+  button:hover, select:hover { background: #303741; }
+  #stageButtons button { background: rgba(15, 18, 22, 0.72); backdrop-filter: blur(4px); }
+  #stageButtons button.attn { color: var(--warn); border-color: var(--warn); }
+
+  #panel {
+    width: 350px; flex: none; background: var(--panel); border-left: 1px solid var(--line);
+    display: flex; flex-direction: column; height: 100%;
+  }
+  body.panel-hidden #panel { display: none; }
+  #panelHead { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
+  #panelHead h1 { font-size: 17px; margin: 0 0 10px; }
+  .row2 { display: flex; gap: 8px; margin-top: 8px; }
+  .row2 > * { flex: 1; min-width: 0; }
+  #preset, #carSel { width: 100%; }
+  #carSel { margin-top: 6px; }
+  #groups { overflow-y: auto; flex: 1; padding: 4px 16px 24px; }
+  details { border-bottom: 1px solid var(--line); padding: 10px 0 6px; }
+  summary { cursor: pointer; font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); padding: 2px 0 8px; }
+  .prow { margin: 0 0 14px; }
+  .prow-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .prow label { font-weight: 600; }
+  .prow output { color: var(--accent); font-weight: 700; white-space: nowrap; }
+  .prow input[type=range] { width: 100%; margin: 6px 0 2px; accent-color: var(--accent); }
+  .hint { color: var(--muted); font-size: 12px; }
+  .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+  kbd { background: #2a3038; border: 1px solid #3a424d; border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, Consolas, monospace; color: var(--text); }
+  table.keys { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.keys td { padding: 3px 0; vertical-align: top; }
+  table.keys td:first-child { color: var(--muted); width: 42%; }
+
+  @media (max-width: 900px) {
+    #panel { position: absolute; right: 0; top: 0; z-index: 5; width: min(350px, 92vw); box-shadow: -10px 0 30px rgba(0,0,0,0.4); }
+    #miniCard { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <main id="stage">
+    <canvas id="view"></canvas>
+
+    <div class="card" id="hudSpeedCard">
+      <div id="hudSpeed" class="num">0<small>km/h</small></div>
+      <div class="kv"><span>Quer-g</span><b id="hudLat" class="num">0.00</b></div>
+      <div class="kv"><span>Driftwinkel</span><b id="hudBeta" class="num">0°</b></div>
+      <div id="hudDrift">DRIFT</div>
+      <div class="kv lapline"><span>Runde</span><b id="hudLap" class="num">0:00.00</b></div>
+      <div id="hudBest" class="num">Beste Runde –</div>
+    </div>
+
+    <div id="hudMsg"></div>
+
+    <div id="stageButtons">
+      <button id="btnReset" title="Auto zurück an den Start (R)">Zurück zum Start</button>
+      <button id="btnTrack" title="Strecke wechseln (T): Rundkurs, Sprungkurs, Achterbahn">Strecke: Rundkurs</button>
+      <button id="btnCam" title="Kamera wechseln (C): von oben, von hinten, Übersicht">Kamera: von oben</button>
+      <button id="btnSound" title="Ton ein-/ausschalten (M)">Ton: an</button>
+      <button id="btnPanel" title="Einstellungen ein-/ausblenden (H)">Einstellungen</button>
+    </div>
+
+    <div class="card" id="miniCard"><canvas id="minimap"></canvas></div>
+
+    <div class="card" id="teleCard">
+      <div class="tele-row">
+      <canvas id="gmeter"></canvas>
+      <div class="bars">
+        <span class="only-sim">Schlupf vorne</span><div class="bar limit only-sim"><i id="gripF"></i></div>
+        <span class="only-sim">Schlupf hinten</span><div class="bar limit only-sim"><i id="gripR"></i></div>
+        <span class="only-arcade">Boost-Ladung</span><div class="bar thirds only-arcade"><i id="barCharge"></i></div>
+        <span class="only-arcade">Boost</span><div class="bar only-arcade"><i id="barBoost"></i></div>
+        <span>Gas</span><div class="bar"><i id="barThr"></i></div>
+        <span>Bremse</span><div class="bar"><i id="barBrk"></i></div>
+        <span>Lenkung</span><div class="bar steer"><i id="barSteer"></i></div>
+      </div>
+      </div>
+      <div id="padStatus" class="off">Kein Controller erkannt – eine Taste am Controller drücken</div>
+    </div>
+  </main>
+
+  <aside id="panel">
+    <div id="panelHead">
+      <h1>Drift-Simulator</h1>
+      <div class="seg" id="modeSeg">
+        <button data-mode="arcade" title="Kart-Stil: einfach zu fahren, Drift per Taste oder automatisch">Arcade</button>
+        <button data-mode="sim" title="Reifenphysik mit Haftgrenze, Lastverlagerung und Antriebsverteilung">Simulation</button>
+      </div>
+      <select id="preset" title="Voreinstellung laden"></select>
+      <div class="row2">
+        <button id="btnDefaults">Zurücksetzen</button>
+        <button id="btnCopy">Werte kopieren</button>
+      </div>
+    </div>
+    <div id="groups">
+      <details>
+        <summary>Steuerung</summary>
+        <table class="keys">
+          <tr><td>Lenken</td><td>Linker Stick</td></tr>
+          <tr><td>Gas</td><td>R2</td></tr>
+          <tr><td>Bremse / Rückwärts</td><td>L2</td></tr>
+          <tr><td>Drift-Taste (Arcade), Handbremse (Simulation)</td><td>✕ oder R1 · <kbd>Leertaste</kbd></td></tr>
+          <tr><td>Kamera wechseln (von oben, von hinten, Übersicht)</td><td>△ · Taste <kbd>C</kbd></td></tr>
+          <tr><td>Zurück zum Start</td><td>Options · Taste <kbd>R</kbd></td></tr>
+          <tr><td>Strecke wechseln (Rundkurs, Sprungkurs, Achterbahn)</td><td>Share · Taste <kbd>T</kbd></td></tr>
+          <tr><td>Ton an/aus</td><td>Taste <kbd>M</kbd></td></tr>
+          <tr><td>Panel ausblenden</td><td>Taste <kbd>H</kbd></td></tr>
+          <tr><td>Tastatur fahren</td><td><kbd>W A S D</kbd> oder Pfeiltasten, <kbd>Leertaste</kbd> = Handbremse</td></tr>
+        </table>
+      </details>
+      <details open>
+        <summary>Ansicht</summary>
+        <div class="prow">
+          <div class="prow-head"><label for="zoom">Sichtweite</label><output id="zoomOut">45 m</output></div>
+          <input type="range" id="zoom" min="20" max="200" step="5" value="45">
+          <div class="hint">Von oben: wie viel Strecke sichtbar ist. Von hinten: Abstand der Kamera zum Auto. Bei Tempo rückt die Kamera etwas ab.</div>
+        </div>
+        <div class="prow">
+          <div class="prow-head"><label for="volume">Lautstärke</label><output id="volumeOut">70 %</output></div>
+          <input type="range" id="volume" min="0" max="100" step="5" value="70">
+          <div class="hint">Motor, Reifen und Leitplanken. Der Ton startet nach dem ersten Klick oder Tastendruck.</div>
+        </div>
+        <div class="prow">
+          <div class="prow-head"><label for="carSel">Auto</label></div>
+          <select id="carSel" title="Auto wählen"></select>
+        </div>
+        <label class="check"><input type="checkbox" id="rumble" checked> Controller vibriert beim Rutschen</label>
+        <label class="check"><input type="checkbox" id="marks" checked> Reifenspuren und Rauch</label>
+        <div class="row2"><button id="btnClearMarks">Reifenspuren löschen</button></div>
+      </details>
+    </div>
+  </aside>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/params.js?v=14"></script>
+<script src="js/physics.js?v=14"></script>
+<script src="js/arcade.js?v=14"></script>
+<script src="js/track.js?v=14"></script>
+<script src="js/audio.js?v=14"></script>
+<script src="js/billboards.js?v=14"></script>
+<script src="js/cars.js?v=14"></script>
+<script src="js/main.js?v=14"></script>
+</body>
+</html>

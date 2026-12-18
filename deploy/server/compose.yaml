@@ -1,0 +1,34 @@
+# Drift-Simulator auf dem Hetzner-Server, liegt dort unter /srv/drift-simulator/.
+# Ein kleiner Caddy liefert die statischen Dateien aus site/ aus. Aktualisieren: deploy/deploy.sh.
+name: drift-simulator
+
+services:
+  # Keine Ports: Der Caddy des Servers hält 80/443 mit TLS und leitet den Namen über das Netz web hierher.
+  web:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./site:/srv:ro
+    tmpfs:
+      - /data
+      - /config
+    networks:
+      proxy:
+        # Unter diesem Namen findet der vordere Caddy uns.
+        aliases: [drift-simulator]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 100
+    logging:
+      options: { max-size: 5m, max-file: "3" }
+
+networks:
+  # Das Netz des Caddy auf dem Server. Es gibt es schon, compose legt es nicht an.
+  proxy:
+    external: true
+    name: web
