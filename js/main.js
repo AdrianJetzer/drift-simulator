@@ -83,7 +83,20 @@
   const stage = $('stage');
   const canvas = $('view');
   const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const PR_MAX = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(PR_MAX);
+  /* Auflösung passt sich an: Dauern die Bilder im Schnitt länger als 21 ms (unter rund 48 Bilder pro Sekunde),
+   * sinkt die Pixeldichte in Schritten von 0.25 bis 1. Laufen sie lange flüssig, steigt sie wieder. */
+  const autoRes = { ema: 1 / 60, slow: 0, fast: 0, pr: PR_MAX };
+  function adaptResolution(dt) {
+    if (document.hidden || dt <= 0 || dt > 0.1) return;   // Aussetzer (Tab im Hintergrund) nicht mitzählen
+    autoRes.ema += (dt - autoRes.ema) * 0.05;
+    if (autoRes.ema > 0.021) { autoRes.slow += dt; autoRes.fast = 0; } else if (autoRes.ema < 0.0175) { autoRes.fast += dt; autoRes.slow = 0; }
+    let pr = autoRes.pr;
+    if (autoRes.slow > 1.5 && pr > 1) { pr = Math.max(1, pr - 0.25); autoRes.slow = 0; }
+    else if (autoRes.fast > 12 && pr < PR_MAX) { pr = Math.min(PR_MAX, pr + 0.25); autoRes.fast = 0; }
+    if (pr !== autoRes.pr) { autoRes.pr = pr; renderer.setPixelRatio(pr); resize(); }
+  }
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -120,6 +133,7 @@
   })();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 3000);
   camera.up.set(0, 0, -1);         // Norden (physikalisch +y) ist auf dem Bildschirm oben
+  camera.layers.enable(1);         // Ebene 1: Partikel und Lichtshow, nur im Hauptbild (nicht in der Wasserspiegelung)
 
   scene.add(new THREE.HemisphereLight(0xc4d2ea, 0x56603f, 1.2));
   const sun = new THREE.DirectionalLight(0xffc68e, 3.6);
@@ -622,17 +636,17 @@
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false
         });
         f.beam = new THREE.Mesh(beamGeo, f.beamMat);
-        f.beam.position.set(x, f.h + 0.3, -y); f.beam.frustumCulled = false; f.beam.renderOrder = 6;
+        f.beam.position.set(x, f.h + 0.3, -y); f.beam.frustumCulled = false; f.beam.renderOrder = 6; f.beam.layers.set(1);
         g.add(f.beam);
         SHOW.fixtures.push(f);
       });
     });
     laserMesh = new THREE.InstancedMesh(laserGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, alphaMap: laserFade,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), SHOW.fixtures.length * LASERS);
-    laserMesh.frustumCulled = false; laserMesh.renderOrder = 7;
+    laserMesh.frustumCulled = false; laserMesh.renderOrder = 7; laserMesh.layers.set(1);
     spotMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
       map: spotTex, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), SHOW.fixtures.length);
-    spotMesh.frustumCulled = false; spotMesh.renderOrder = 4;
+    spotMesh.frustumCulled = false; spotMesh.renderOrder = 4; spotMesh.layers.set(1);
     const c0 = new THREE.Color(0, 0, 0);
     for (let k = 0; k < SHOW.fixtures.length * LASERS; k++) laserMesh.setColorAt(k, c0);
     for (let k = 0; k < SHOW.fixtures.length; k++) spotMesh.setColorAt(k, c0);
@@ -729,7 +743,7 @@
   const gravelMat = new THREE.MeshLambertMaterial({ map: noiseTexture('#7a7468', 0.3, 256, 140, 21) });
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x8d877c, roughness: 0.95, metalness: 0, flatShading: true, envMapIntensity: 0.4 });
   const rockGeo = (function () {
-    const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, r = rng(9);
+    const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, r = rng(9);   // 80 Dreiecke je Stein
     const seen = {};
     for (let k = 0; k < p.count; k++) {            // Ecken zufällig verschieben, gleiche Punkte gleich weit
       const key = p.getX(k).toFixed(3) + ',' + p.getY(k).toFixed(3) + ',' + p.getZ(k).toFixed(3);
@@ -772,7 +786,9 @@
       rockBox.y0 = Math.min(rockBox.y0, s.y - 4); rockBox.y1 = Math.max(rockBox.y1, s.y + 4);
     });
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
-    [[smallRocks, 0.62], [boulders, 0.72]].forEach(function (set) {
+    // grosse Steine werfen Schatten, Kiesel nicht (spart die Hälfte der Dreiecke im Schattenbild)
+    const bigOnes = smallRocks.filter(function (s) { return s.r >= 0.2; }), pebbles = smallRocks.filter(function (s) { return s.r < 0.2; });
+    [[bigOnes, 0.62, true], [pebbles, 0.62, false], [boulders, 0.72, true]].forEach(function (set) {
       if (!set[0].length) return;
       const list = set[0], mesh = new THREE.InstancedMesh(rockGeo, rockMat, list.length);
       list.forEach(function (s, k) {
@@ -782,7 +798,7 @@
         mesh.setMatrixAt(k, m);
         mesh.setColorAt(k, col.setHSL(0.08 + r() * 0.04, 0.06 + r() * 0.08, 0.36 + r() * 0.18));
       });
-      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.castShadow = set[2]; mesh.receiveShadow = true;
       world.add(mesh);
     });
   }
@@ -882,6 +898,7 @@
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('depth', new THREE.Float32BufferAttribute(dep, 1));
+    geo.computeBoundingSphere();
     fordMesh = new THREE.Mesh(geo, waterMat);
     fordMesh.renderOrder = 3;
     world.add(fordMesh);
@@ -890,10 +907,15 @@
   const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   const rV = new THREE.Vector3(), rT = new THREE.Vector3(), rU = new THREE.Vector3();
   /* Spiegelbild für das Wasser rendern, nur wenn die Furt in der Nähe ist */
+  const waterFrustum = new THREE.Frustum(), waterPV = new THREE.Matrix4();
   function renderWater(dt) {
     if (!fordMesh) return;
     waterU.uTime.value += dt;
     if (camera.position.distanceTo(fordC) > 450) return;
+    camera.updateMatrixWorld();
+    waterPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    waterFrustum.setFromProjectionMatrix(waterPV);
+    if (!waterFrustum.intersectsObject(fordMesh)) return;   // Furt nicht im Bild: keine Spiegelung rechnen
     const W = track.fordLevel;
     camera.updateMatrixWorld();
     mirrorCam.copy(camera);
@@ -901,6 +923,7 @@
     camera.getWorldDirection(rT).add(camera.position); rT.y = 2 * W - rT.y;
     rU.copy(camera.up); rU.y = -rU.y;
     mirrorCam.position.copy(rV); mirrorCam.up.copy(rU); mirrorCam.lookAt(rT);
+    mirrorCam.layers.set(0);                        // Partikel und Lichtshow (Ebene 1) nicht spiegeln
     mirrorCam.updateMatrixWorld();
     mirrorCam.projectionMatrix.copy(camera.projectionMatrix);
     mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
@@ -1142,7 +1165,7 @@
     mesh.frustumCulled = false;
     scene.add(mesh);
     const wheels = [0, 1, 2, 3].map(function () { return { on: false, has: false, x: 0, y: 0, z: 0, Lx: 0, Ly: 0, Rx: 0, Ry: 0 }; });
-    let head = 0, dirty = false;
+    let head = 0, dirty = false, from = 0, all = true;
     const Y = 0.05;
     function quad(w, cLx, cLy, cRx, cRy, z, c, alpha) {
       const p = head * 18, q = head * 24;
@@ -1152,7 +1175,9 @@
         pos[p + i * 3] = v[i * 2]; pos[p + i * 3 + 1] = zs[i] + Y; pos[p + i * 3 + 2] = -v[i * 2 + 1];
         col[q + i * 4] = c[0]; col[q + i * 4 + 1] = c[1]; col[q + i * 4 + 2] = c[2]; col[q + i * 4 + 3] = alpha;
       }
+      if (!dirty) from = head;
       head = (head + 1) % SK_MAX; dirty = true;
+      if (head === from) all = true;               // einmal ganz herum: alles hochladen
     }
     return {
       mesh: mesh,
@@ -1169,8 +1194,16 @@
         quad(w, cLx, cLy, cRx, cRy, z, c, 0.18 + 0.5 * intensity);
         w.Lx = cLx; w.Ly = cLy; w.Rx = cRx; w.Ry = cRy; w.x = x; w.y = y; w.z = z;
       },
-      flush: function () { if (dirty) { aPos.needsUpdate = true; aCol.needsUpdate = true; dirty = false; } },
-      clear: function () { pos.fill(0); col.fill(0); head = 0; dirty = true; wheels.forEach(function (w) { w.on = false; }); },
+      flush: function () {
+        if (!dirty) return;
+        aPos.clearUpdateRanges(); aCol.clearUpdateRanges();
+        if (!all) {                                 // nur die Stücke seit dem letzten Mal (auch über das Ende hinweg)
+          const add = function (q0, q1) { aPos.addUpdateRange(q0 * 18, (q1 - q0) * 18); aCol.addUpdateRange(q0 * 24, (q1 - q0) * 24); };
+          if (head > from) add(from, head); else { add(from, SK_MAX); if (head > 0) add(0, head); }
+        }
+        aPos.needsUpdate = true; aCol.needsUpdate = true; dirty = false; all = false;
+      },
+      clear: function () { pos.fill(0); col.fill(0); head = 0; dirty = true; all = true; wheels.forEach(function (w) { w.on = false; }); },
       lift: function () { wheels.forEach(function (w) { w.on = false; }); }
     };
   })();
@@ -1187,9 +1220,10 @@
       mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
       mesh.setColorAt(i, col.setRGB(1, 1, 1));
     }
+    mesh.layers.set(1);                             // nicht in der Wasserspiegelung
     scene.add(mesh);
     const r = rng(7);
-    let next = 0, sizeMul = 1;
+    let next = 0, sizeMul = 1, alive = 0, idle = false;
     return {
       setScale: function (v) { sizeMul = v; },
       emit: function (x, y, vx, vy, c, z) {
@@ -1199,7 +1233,7 @@
         p.vx = vx * 0.15 + (r() - 0.5) * cfg.spread; p.vz = -vy * 0.15 + (r() - 0.5) * cfg.spread;
         mesh.setColorAt(next, col.setRGB(c[0], c[1], c[2]));
         mesh.instanceColor.needsUpdate = true;
-        next = (next + 1) % SM_MAX;
+        next = (next + 1) % SM_MAX; alive = 1; idle = false;
       },
       /* Tropfen mit eigener Geschwindigkeit (vz nach oben), fällt mit cfg.gravity und verschwindet am Boden */
       emitV: function (x, y, z, vx, vy, vz, c, size) {
@@ -1209,12 +1243,15 @@
         p.vx = vx; p.vz = -vy; p.vy = vz;
         mesh.setColorAt(next, col.setRGB(c[0], c[1], c[2]));
         mesh.instanceColor.needsUpdate = true;
-        next = (next + 1) % SM_MAX;
+        next = (next + 1) % SM_MAX; alive = 1; idle = false;
       },
       update: function (dt) {
+        if (idle) return;                           // alle tot und schon unsichtbar hochgeladen
+        alive = 0;
         for (let i = 0; i < SM_MAX; i++) {
           const p = parts[i];
           if (p.life >= p.max) continue;
+          alive++;
           p.life += dt;
           const t = p.life / p.max;
           if (t >= 1) { mesh.setMatrixAt(i, m.makeScale(0, 0, 0)); continue; }
@@ -1228,8 +1265,13 @@
           mesh.setMatrixAt(i, m);
         }
         mesh.instanceMatrix.needsUpdate = true;
+        if (!alive) idle = true;                    // dieses Bild noch hochladen (alle unsichtbar), dann ruhen
       },
-      clear: function () { parts.forEach(function (p) { p.life = p.max; }); for (let i = 0; i < SM_MAX; i++) mesh.setMatrixAt(i, m.makeScale(0, 0, 0)); }
+      clear: function () {
+        parts.forEach(function (p) { p.life = p.max; });
+        for (let i = 0; i < SM_MAX; i++) mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
+        mesh.instanceMatrix.needsUpdate = true; idle = true;
+      }
     };
   }
   const splash = makeParticles(140, 0.55, { seg: 8, life: 0.55, size: 0.32, grow: 1.6, rise: 5, spread: 7 });
@@ -1257,38 +1299,55 @@
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false;
     pts.renderOrder = 5;
+    pts.layers.set(1);                              // nur im Hauptbild, nicht in der Wasserspiegelung
     scene.add(pts);
-    let next = 0, live = 0;
+    // Lebende Tropfen liegen immer vorn (0 … n−1): Nur diese werden gerechnet, gezeichnet und zur Grafikkarte
+    // geschickt. Stirbt einer, rückt der letzte an seinen Platz. Ist alles voll, wird reihum überschrieben.
+    let n = 0, ring = 0, shown = 0;
+    geo.setDrawRange(0, 0);
+    const move = function (from, to) {
+      const f = from * 3, t = to * 3;
+      pos[t] = pos[f]; pos[t + 1] = pos[f + 1]; pos[t + 2] = pos[f + 2];
+      vel[t] = vel[f]; vel[t + 1] = vel[f + 1]; vel[t + 2] = vel[f + 2];
+      life[to] = life[from]; maxL[to] = maxL[from]; s0[to] = s0[from]; a0[to] = a0[from]; floor[to] = floor[from];
+      size[to] = size[from]; alpha[to] = alpha[from];
+    };
     return {
-      mat: mat,
+      mat: mat, points: pts,
       emit: function (x, y, z, vx, vy, vz, sz, lf, al) {
-        const i = next, j = i * 3;
-        next = (next + 1) % MAX;
+        let i;
+        if (n < MAX) i = n++;
+        else { i = ring; ring = (ring + 1) % MAX; }
+        const j = i * 3;
         pos[j] = x; pos[j + 1] = z; pos[j + 2] = -y;
         vel[j] = vx; vel[j + 1] = vz; vel[j + 2] = -vy;
-        life[i] = 0; maxL[i] = lf; s0[i] = sz; a0[i] = al; floor[i] = z - 0.04;
-        live = MAX;
+        life[i] = 0; maxL[i] = lf; s0[i] = sz; a0[i] = al; floor[i] = z - 0.04; size[i] = 0; alpha[i] = 0;
       },
       update: function (dt) {
-        if (!live) return;
+        if (!n && !shown) return;
         const g = cfg.gravity * dt, dr = Math.exp(-cfg.drag * dt);
-        let any = 0;
-        for (let i = 0; i < MAX; i++) {
-          if (life[i] >= maxL[i]) { if (alpha[i] !== 0) { alpha[i] = 0; size[i] = 0; } continue; }
+        let i = 0;
+        while (i < n) {
           life[i] += dt;
           const t = life[i] / maxL[i], j = i * 3;
           vel[j + 1] -= g;
           vel[j] *= dr; vel[j + 1] *= dr; vel[j + 2] *= dr;
           pos[j] += vel[j] * dt; pos[j + 1] += vel[j + 1] * dt; pos[j + 2] += vel[j + 2] * dt;
-          if (t >= 1 || pos[j + 1] < floor[i]) { life[i] = maxL[i]; alpha[i] = 0; size[i] = 0; continue; }
-          any++;
+          if (t >= 1 || pos[j + 1] < floor[i]) { n--; if (i < n) move(n, i); continue; }
           size[i] = s0[i] * (1 + cfg.grow * t);
           alpha[i] = a0[i] * Math.min(1, t * 12) * (cfg.soft ? (1 - t) * (1 - t) : 1 - t * t);
+          i++;
         }
-        aPos.needsUpdate = true; aSize.needsUpdate = true; aAl.needsUpdate = true;
-        if (!any) live = 0;
+        if (ring >= n) ring = 0;
+        geo.setDrawRange(0, n);
+        if (n) {
+          aPos.clearUpdateRanges(); aSize.clearUpdateRanges(); aAl.clearUpdateRanges();
+          aPos.addUpdateRange(0, n * 3); aSize.addUpdateRange(0, n); aAl.addUpdateRange(0, n);
+          aPos.needsUpdate = true; aSize.needsUpdate = true; aAl.needsUpdate = true;
+        }
+        shown = n;
       },
-      clear: function () { life.fill(1); maxL.fill(1); alpha.fill(0); size.fill(0); aAl.needsUpdate = true; aSize.needsUpdate = true; live = 0; }
+      clear: function () { n = 0; ring = 0; shown = 0; geo.setDrawRange(0, 0); }
     };
   }
   // Schlamm: feine nasse Spritzer, schwere Brocken, brauner Dunst (siehe mudThrow)
@@ -1297,7 +1356,7 @@
   const mudMist = makeDrops(900, { color: 0x6a5640, gravity: 0.3, drag: 2.0, grow: 2.8, soft: true, maxPx: 500 });
   const drops = makeDrops(60000, { color: 0xdbe8f2, gravity: 9.81, drag: 0.95, grow: 0, soft: false, maxPx: 8 });
   const mist = makeDrops(2500, { color: 0xf3f6f9, gravity: 0.4, drag: 2.0, grow: 3.0, soft: true, maxPx: 500 });
-  const spray = makeParticles(2000, 0.72, { seg: 5, life: 0.95, size: 0.07, grow: 0.9, rise: 0, spread: 0, gravity: 14 });
+  const spray = makeParticles(700, 0.72, { seg: 5, life: 0.95, size: 0.07, grow: 0.9, rise: 0, spread: 0, gravity: 14 });
 
   // ------------------------------------------------------------------ Kamera
   const cam = { x: 0, y: 0, z: 0, h: 0, ppm: 10, yaw: 0, pull: 0, snap: true };
@@ -1545,6 +1604,7 @@
     ui.track = i;
     track = DS.buildTrack(i, TRACK_WIDTH, 1.5);
     buildWorld(); buildMini();
+    precompile = 2;                                  // neue Strecke: neue Materialien vorab übersetzen
     skid.clear(); smoke.clear(); sparks.clear(); splash.clear(); spray.clear(); foam.clear(); drops.clear(); mist.clear(); mudDrops.clear();
     mudClumps.clear(); mudMist.clear();
     lap.best = bests[i] || null; lap.last = null;
@@ -2588,7 +2648,18 @@
 
   // ------------------------------------------------------------------ Hauptschleife
   let last = performance.now();
+  /* Alle Shader schon beim Laden übersetzen (mit und ohne Dunst der Sicht von hinten). Sonst übersetzt die
+   * Grafikkarte sie beim ersten Spritzer, Schlamm oder Lichtstrahl und das Spiel hängt einen Moment. */
+  let precompile = 2;
+  function precompileAll() {
+    const f = scene.fog;
+    scene.fog = chaseFog; renderer.compile(scene, camera);
+    scene.fog = null; renderer.compile(scene, camera);
+    scene.fog = f;
+  }
   function frame(now) {
+    if (precompile > 0 && --precompile === 0) { precompileAll(); last = performance.now(); now = last; }
+    adaptResolution((now - last) / 1000);
     const fdt = clamp((now - last) / 1000, 0, 0.05);
     last = now;
     if (DS.app.hold) wheelPositions();           // für Prüfungen: Fahrt angehalten, Bild und Kamera laufen weiter
@@ -2617,7 +2688,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
+    setCar: setCar, susp: susp, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };
 })(window.DS = window.DS || {});

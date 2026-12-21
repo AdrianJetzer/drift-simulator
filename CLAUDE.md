@@ -394,6 +394,27 @@ Claude kann weder hören noch mit dem Controller fahren. Darum messen und im Ber
 - Weitere Zugriffe: `DS.app.track`, `setTrack(i)`, `setMode('arcade' | 'sim')`, `getP()`, `applyPreset(i)`, `car`, `ui`,
   `susp` (Zustand der Federung).
 
+## Leistung (`js/main.js`)
+
+Auf «es ruckelt jetzt ein wenig» gemessen und optimiert (21.12.2026). Vorher im fahrenden Betrieb rund 48 ms je Bild
+(Median), beim ersten Schlamm ein Hänger über 3 s. Danach 1.3 ms Median, höchstens 2.8 ms (gemessen im Vorschau-Tab,
+Pixeldichte 2, Simulation + Spiegelung + Bild mit `gl.finish()`). Was es war und was gilt:
+
+- Die Wasserspiegelung (`renderWater`) zeichnete die ganze Szene samt Partikeln jedes Bild ein zweites Mal, überall auf
+  dem Rundkurs. Jetzt nur, wenn die Furt im Sichtfeld liegt (`Frustum`-Test), und ohne Ebene 1.
+- Ebene 1 (`layers`): Partikel und Lichtshow sind nur im Hauptbild (`camera.layers.enable(1)`), nicht in der Spiegelung.
+  Neue Effekte, die nicht gespiegelt werden müssen, gehören auch auf Ebene 1.
+- Punktwolken (`makeDrops`): Lebende Teilchen liegen vorn im Puffer, nur sie werden gerechnet, gezeichnet
+  (`setDrawRange`) und hochgeladen (`addUpdateRange`). Vorher wurden alle 60 000 Plätze jedes Bild hochgeladen.
+- Kugel-Partikel (`makeParticles`) ruhen, wenn keines lebt. Reifenspuren laden nur die neuen Stücke hoch.
+- Shader werden beim Laden und nach jedem Streckenwechsel vorab übersetzt (`precompileAll`, mit und ohne Dunst),
+  sonst hängt das Spiel beim ersten Spritzer, Schlamm oder Lichtstrahl.
+- Steine: Ikosaeder mit 80 statt 320 Dreiecken, Kiesel unter 20 cm Radius werfen keinen Schatten.
+- Auflösung passt sich an (`adaptResolution`): Dauern die Bilder im Schnitt über 21 ms, sinkt die Pixeldichte in
+  Schritten von 0.25 bis 1, laufen sie 12 s flüssig, steigt sie wieder. `DS.app.autoRes` zeigt den Stand.
+- Beim Prüfen aufgefallen, nicht behoben: Reifenspuren auf Asphalt sind von oben kaum zu sehen (schmal, Deckkraft beim
+  Rutschen oft nur rund 0.25). Das war schon vor der Optimierung so (auch auf dem Server, v=46).
+
 ## Gespeicherter Zustand
 
 `localStorage`, Schlüssel `driftsim.v1`, mit `v: 2`. Kamera und Strecke werden zwar gespeichert, aber beim Laden nicht
@@ -404,8 +425,8 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=46 ist auf dem Server (21.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
-  Scheinwerfer, Pfützen, Lichtshow. Danach Geändertes ist nur lokal.
+- Stand v=48 ist auf dem Server (21.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
 - Sumpf: vom Benutzer gefahren («sehr gut»), danach zum Rally-Abschnitt umgebaut, das ist noch nicht gefahren.
