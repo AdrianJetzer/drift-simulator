@@ -277,6 +277,7 @@ Autos abzuknallen. Die Rakete explodiert beim Kontakt mit anderen Objekten, z.B.
   (Marschflugkörper). Schritte von höchstens 0.5 m, damit sie nicht durch die Leitplanke tunnelt. Explodiert an der
   Leitplanke (seitlich über dem Rand und tiefer als 85 cm über der Fahrbahn, Leitplanken sind 80 cm hoch), am Boden
   (Rampe, Hang), weit neben der Strecke, an einem Ziel oder nach 6 s.
+- Raketen gibt es erst auf den Raketen-Platten (siehe unten). Ohne Vorrat klickt es nur, und oben erscheint ein Hinweis.
 - Ziele für später: `missileTargets` (in `DS.app.missileTargets`), Einträge `{ x, y, z, r, onHit(m), onBlast(x, y, z) }`.
   `onHit` bei Treffer, `onBlast` für alles im Umkreis von 8 m um eine Explosion. Noch leer.
 - `explode()`: Feuerball (`fireCore`, `fireOuter`, additiv, nach dem Rauch gezeichnet), Rauchsäule (`boomSmoke`),
@@ -285,6 +286,25 @@ Autos abzuknallen. Die Rakete explodiert beim Kontakt mit anderen Objekten, z.B.
   Lichter nie ändert), Knall (`DS.Audio.boom`, leiser mit Abstand), Vibration und wackelnde Kamera (`camShake`).
   Rauchspur und Flamme beim Flug. Alle Effekte auf Ebene 1 (nicht in der Wasserspiegelung), die Rakete selbst schon.
 - Gemessen: sechs Raketen schnell hintereinander, 0.6 ms je Bild im Median, höchstens 5.8 ms.
+
+## Raketen-Platten (`js/main.js`)
+
+Auf Wunsch: «Die Raketen hat man nicht von Anfang an. Man muss sie erspielen … ca. 10 farbig blinkende platten am boden.
+Wenn man drüber fährt, erhält man die Rakete (3 Stück). Die Platte erlischt, wird aber nach 1 Sekunde wieder aktiv …
+mal links, mal rechts. Aber immer gleich.»
+
+- `buildPads()` (am Ende von `buildWorld()`): zehn Platten je Strecke (Achterbahn 9, am steilen Mittelstück ist kein
+  Platz), gleichmässig verteilt, fester Zufall je Strecke (`rng(7717 + ui.track * 131)`). Seiten gemischt aus je vier
+  links und rechts und zwei in der Mitte, 3.4–7.4 m neben der Mitte. Nicht auf Rampen, Lücken, Brücken, Steilwand,
+  Steinfeld, Furt, an Kreuzungen, auf der Startlinie, auf Stücken steiler als 10 % und nicht in Pfützen.
+- Aussehen: dunkle Grundplatte 3.8 m, leuchtende Fläche mit Rahmen und drei Pfeilen in Fahrtrichtung (Canvas-Textur),
+  farbiger Schein am Boden und eine 5 m hohe Lichtsäule (beide additiv, Ebene 1). Die Farbe läuft durch, kurze helle Pulse.
+  Auf der Minikarte als farbige Punkte, erloschen grau.
+- `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt 3 Raketen, höchstens 9 (`PAD`). Die Platte
+  erlischt für 1 s, danach leuchtet sie kurz auf. Dazu Funken (`padSparks`), Meldung «+3 Raketen», Ton
+  (`DS.Audio.pickup`, Töne aufwärts mit Glitzern), kurze Vibration. Anzeige «Raketen» im HUD (`hudAmmo`).
+- Zurück zum Start und Streckenwechsel setzen den Vorrat auf 0. Zum Prüfen: `DS.app.pads()`, `getAmmo()`, `setAmmo(n)`.
+- Gemessen: Bildaufbau 1.3 ms im Median, höchstens 3.0 ms (wie vorher).
 
 ## Lichtshow an Start und Ziel (`js/main.js`)
 
@@ -452,13 +472,14 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=53 ist auf dem Server (21.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
-  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker. Danach Geändertes ist nur lokal.
+- Stand v=56 ist auf dem Server (21.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker, Raketen-Platten. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
 - Sumpf: vom Benutzer gefahren («sehr gut»), danach zum Rally-Abschnitt umgebaut, das ist noch nicht gefahren.
   Testfahrer mit vorsichtigem Tempo: Runde 78 s, kein Leitplankenkontakt.
 - Furt, Abendsonne, Scheinwerfer: vom Benutzer gesehen, Spritzwasser danach zweimal verstärkt.
+- Raketen-Platten: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
 - Ziel-Kicker auf dem Rundkurs: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
 - Raketenwerfer: im Standbild und mit Messung geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
   Drift auf der Tastatur jetzt Shift statt Leertaste.

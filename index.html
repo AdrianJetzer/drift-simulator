@@ -35,6 +35,10 @@
     border-radius: 6px; background: var(--accent); color: #1a1300; visibility: hidden;
   }
   #hudDrift.on { visibility: visible; }
+  #hudAmmo.has { color: var(--accent); }
+  #hudAmmo.got { animation: ammoPop 0.6s ease-out; }
+  @keyframes ammoPop { 0% { transform: scale(1.9); color: #fff; } 100% { transform: scale(1); } }
+  #hudAmmo { display: inline-block; transform-origin: right center; }
   #hudMsg {
     position: absolute; left: 50%; top: 64px; transform: translateX(-50%); padding: 8px 18px; border-radius: 8px;
     background: rgba(15, 18, 22, 0.8); color: var(--accent); font-weight: 700; font-size: 18px; white-space: nowrap;
@@ -116,6 +120,7 @@
       <div id="hudSpeed" class="num">0<small>km/h</small></div>
       <div class="kv"><span>Quer-g</span><b id="hudLat" class="num">0.00</b></div>
       <div class="kv"><span>Driftwinkel</span><b id="hudBeta" class="num">0°</b></div>
+      <div class="kv"><span>Raketen</span><b id="hudAmmo" class="num">0</b></div>
       <div id="hudDrift">DRIFT</div>
       <div class="kv lapline"><span>Runde</span><b id="hudLap" class="num">0:00.00</b></div>
       <div id="hudBest" class="num">Beste Runde –</div>
@@ -171,7 +176,7 @@
           <tr><td>Gas</td><td>R2</td></tr>
           <tr><td>Bremse / Rückwärts</td><td>L2</td></tr>
           <tr><td>Drift-Taste (Arcade), Handbremse (Simulation)</td><td>✕ oder R1 · <kbd>Shift</kbd></td></tr>
-          <tr><td>Rakete abfeuern</td><td>□ · <kbd>Leertaste</kbd></td></tr>
+          <tr><td>Rakete abfeuern (Raketen gibt es auf den blinkenden Platten)</td><td>□ · <kbd>Leertaste</kbd></td></tr>
           <tr><td>Kamera wechseln (von oben, von hinten, Übersicht)</td><td>△ · Taste <kbd>C</kbd></td></tr>
           <tr><td>Zurück zum Start</td><td>Options · Taste <kbd>R</kbd></td></tr>
           <tr><td>Strecke wechseln (Rundkurs, Sprungkurs, Achterbahn)</td><td>Share · Taste <kbd>T</kbd></td></tr>
@@ -202,14 +207,14 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=53"></script>
-<script src="js/physics.js?v=53"></script>
-<script src="js/arcade.js?v=53"></script>
-<script src="js/track.js?v=53"></script>
-<script src="js/audio.js?v=53"></script>
-<script src="js/billboards.js?v=53"></script>
-<script src="js/glb.js?v=53"></script>
-<script src="js/cars.js?v=53"></script>
-<script src="js/main.js?v=53"></script>
+<script src="js/params.js?v=56"></script>
+<script src="js/physics.js?v=56"></script>
+<script src="js/arcade.js?v=56"></script>
+<script src="js/track.js?v=56"></script>
+<script src="js/audio.js?v=56"></script>
+<script src="js/billboards.js?v=56"></script>
+<script src="js/glb.js?v=56"></script>
+<script src="js/cars.js?v=56"></script>
+<script src="js/main.js?v=56"></script>
 </body>
 </html>

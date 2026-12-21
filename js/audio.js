@@ -287,6 +287,29 @@
           burst(filter('lowpass', 650, 0.8), 0.12, 1.6 * a);
           burst(filter('bandpass', 2600, 1.8), 0.05, 0.9 * a);
         },
+        /* Raketen aufgesammelt: drei Töne aufwärts und ein Glitzern */
+        pickup: function () {
+          const t = ctx.currentTime;
+          [523, 784, 1047, 1568].forEach(function (f, i) {
+            const d = i * 0.065, o = ctx.createOscillator(), g = gain(0);
+            o.type = 'triangle'; o.frequency.setValueAtTime(f, t + d);
+            g.gain.setValueAtTime(0.0008, t + d); g.gain.exponentialRampToValueAtTime(i === 3 ? 0.5 : 0.38, t + d + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + d + (i === 3 ? 0.55 : 0.22));
+            chain(o, g, fx); o.start(t + d); o.stop(t + d + 0.6);
+          });
+          const s = ctx.createBufferSource(); s.buffer = white; s.loop = true;
+          const f = filter('highpass', 6000, 0.7), g = gain(0);
+          g.gain.setValueAtTime(0.0008, t + 0.15); g.gain.exponentialRampToValueAtTime(0.25, t + 0.2);
+          g.gain.exponentialRampToValueAtTime(0.0008, t + 0.7);
+          chain(s, f, g, fx); s.start(t, Math.random()); s.stop(t + 0.75);
+        },
+        /* Feuern ohne Raketen: trockenes Klicken */
+        empty: function () {
+          const t = ctx.currentTime, o = ctx.createOscillator(), g = gain(0);
+          o.type = 'square'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.05);
+          g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.07);
+          chain(o, filter('lowpass', 1800, 0.7), g, fx); o.start(t); o.stop(t + 0.08);
+        },
         /* Rakete startet, a = 0..1: dumpfer Ausstoss, dann fauchender Motor, der sich entfernt */
         launch: function (a) {
           const t = ctx.currentTime;
@@ -423,6 +446,8 @@
       graph.hit(Math.pow(clamp(strength / 14, 0.05, 1), 0.6));     // auch leichte Streifer sollen hörbar sein
     },
     launch: function (a) { if (graph && ctx.state === 'running') graph.launch(clamp(a, 0.1, 1)); },
+    pickup: function () { if (graph && ctx.state === 'running') graph.pickup(); },
+    empty: function () { if (graph && ctx.state === 'running') graph.empty(); },
     boom: function (a) {
       if (!graph || ctx.state !== 'running') return;
       const now = ctx.currentTime;

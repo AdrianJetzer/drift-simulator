@@ -577,6 +577,7 @@
   buildRocks();
   buildLightShow();
   buildPuddles();
+  buildPads();
   }
 
   // ------------------------------------------------------------------ Lichtshow an Start und Ziel
@@ -1084,6 +1085,116 @@
     }
     return null;
   }
+
+  // ------------------------------------------------------------------ Raketen-Platten
+  /* Rund zehn farbig blinkende Platten am Boden je Strecke, mal links, mal rechts, mal in der Mitte, fester Zufall je
+   * Strecke (immer am selben Ort). Wer darüberfährt, bekommt 3 Raketen (höchstens 9). Die Platte erlischt und ist nach
+   * 1 s wieder aktiv. Aufsammeln und Blinken: updatePads() je Bild. */
+  const PAD = { count: 10, half: 1.7, give: 3, max: 9, off: 1.0 };
+  let pads = [];
+  const padGroup = new THREE.Group();
+  const padTex = (function () {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(255,255,255,0.32)'; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#fff'; g.lineWidth = 18; g.strokeRect(12, 12, 232, 232);
+    g.lineWidth = 6; g.strokeRect(36, 36, 184, 184);
+    g.fillStyle = '#fff';
+    [-58, 0, 58].forEach(function (dx) {                // drei Pfeile in Fahrtrichtung (+x)
+      g.beginPath(); g.moveTo(128 + dx - 22, 72); g.lineTo(128 + dx + 26, 128); g.lineTo(128 + dx - 22, 184);
+      g.lineTo(128 + dx - 4, 184); g.lineTo(128 + dx + 44, 128); g.lineTo(128 + dx - 4, 72); g.closePath(); g.fill();
+    });
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  })();
+  const padGlowTex = (function () {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 10, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const padBeamTex = (function () {
+    const c = document.createElement('canvas'); c.width = 4; c.height = 128;
+    const g = c.getContext('2d'), gr = g.createLinearGradient(0, 128, 0, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 4, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const padBaseGeo = new THREE.BoxGeometry(2 * PAD.half + 0.4, 0.07, 2 * PAD.half + 0.4);
+  const padTopGeo = new THREE.PlaneGeometry(2 * PAD.half, 2 * PAD.half).rotateX(-Math.PI / 2);
+  const padGlowGeo = new THREE.PlaneGeometry(7.5, 7.5).rotateX(-Math.PI / 2);
+  const padBeamGeo = new THREE.CylinderGeometry(PAD.half * 1.1, PAD.half * 1.3, 5, 24, 1, true).translate(0, 2.5, 0);
+  const padBaseMat = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.55, metalness: 0.6 });
+
+  function buildPads() {
+    pads = [];
+    world.add(padGroup);
+    padGroup.clear();
+    const N = track.N, hw = track.width / 2, r = rng(7717 + ui.track * 131);
+    const banned = new Uint8Array(N);
+    const ban = function (i0, i1) { for (let k = i0; k <= i1; k++) banned[((k % N) + N) % N] = 1; };
+    track.jumps.forEach(function (j) { ban(j.start - 12, j.start + ((j.lip - j.start + N) % N) + 4); ban(j.lip, j.end + 6); });
+    for (let i = 0; i < N; i++) {
+      if (track.gap[i] || track.span[i] || track.bank[i] || track.loopAt[i] || track.rock[i]) ban(i - 6, i + 6);
+      if (track.ford[i]) ban(i - 12, i + 12);
+      if (track.crossings.some(function (c) { return Math.hypot(track.px[i] - c.x, track.py[i] - c.y) < c.radius + 10; })) banned[i] = 1;
+    }
+    ban(-8, 12);                                    // nicht direkt auf der Startlinie
+    const s = { h: 0, gap: false, gl: 0, b: 0, lx: 0, ly: 0, seg: 0, lat: 0 };
+    if (track.hasHeight) for (let i = 0; i < N; i++) {          // nicht auf steilen Stücken
+      const hb = track.hAt((i - 1 + N) % N, 0, 0), hf = track.hAt((i + 1) % N, 0, 0);
+      if (Math.abs(hf - hb) / (2 * track.ds) > 0.1) banned[i] = 1;
+    }
+    const free = function (c) { for (let d = -3; d <= 3; d++) if (banned[((c + d) % N + N) % N]) return false; return true; };
+    // Seiten: je vier links und rechts, zwei in der Mitte, gemischt
+    const sides = [1, -1, 1, -1, 1, -1, 1, -1, 0, 0];
+    for (let k = sides.length - 1; k > 0; k--) { const j = Math.floor(r() * (k + 1)), t = sides[k]; sides[k] = sides[j]; sides[j] = t; }
+    const taken = [], minGap = Math.round(N / PAD.count * 0.45);
+    const farEnough = function (c) { return taken.every(function (q) { const d = Math.abs(c - q); return Math.min(d, N - d) >= minGap; }); };
+    for (let k = 0; k < PAD.count; k++) {
+      const want = Math.floor(N * (k + 0.5 + (r() - 0.5) * 0.4) / PAD.count) % N;
+      let i = -1;
+      for (let d = 0; d < N / 2 && i < 0; d++) {     // nächste freie Stelle, vorwärts und rückwärts
+        const c1 = (want + d) % N, c2 = (want - d + N) % N;
+        if (free(c1) && farEnough(c1)) i = c1; else if (free(c2) && farEnough(c2)) i = c2;
+      }
+      if (i < 0) continue;
+      taken.push(i);
+      const ux = track.tx[i], uy = track.ty[i];
+      const sd = sides[k % sides.length];
+      let off = sd === 0 ? (r() - 0.5) * 1.6 : sd * (3.4 + r() * 4.0);
+      let x = track.px[i] - uy * off, y = track.py[i] + ux * off;
+      const wet = function () { return puddles.some(function (p) { return Math.hypot(p.cx - x, p.cy - y) < p.R + PAD.half + 1; }); };
+      if (wet()) { off = -off || 4; x = track.px[i] - uy * off; y = track.py[i] + ux * off; }   // nicht in eine Pfütze
+      if (wet()) { off = 0; x = track.px[i]; y = track.py[i]; }
+      let h = 0, pitch = 0;
+      if (track.hasHeight) {
+        const z0 = track.hAt(i, 0, 0);
+        track.surface(x, y, s, z0); h = s.h;
+        track.surface(x + ux * 1.6, y + uy * 1.6, s, z0); const hf = s.h;
+        track.surface(x - ux * 1.6, y - uy * 1.6, s, z0); const hb = s.h;
+        pitch = Math.atan2(hf - hb, 3.2);
+      }
+      const g = new THREE.Group();
+      g.rotation.order = 'YZX';
+      g.rotation.set(0, Math.atan2(uy, ux), pitch);
+      g.position.set(x, h + 0.03, -y);
+      const base = new THREE.Mesh(padBaseGeo, padBaseMat); base.receiveShadow = true;
+      const topM = new THREE.MeshBasicMaterial({ map: padTex, color: 0xffffff, transparent: true, depthWrite: false, polygonOffset: true,
+        polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const top = new THREE.Mesh(padTopGeo, topM); top.position.y = 0.045; top.renderOrder = 3;
+      const glowM = new THREE.MeshBasicMaterial({ map: padGlowTex, color: 0xffffff, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, opacity: 0.6 });
+      const glow = new THREE.Mesh(padGlowGeo, glowM); glow.position.y = 0.02; glow.renderOrder = 2; glow.layers.set(1);
+      const beamM = new THREE.MeshBasicMaterial({ map: padBeamTex, color: 0xffffff, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.5 });
+      const beam = new THREE.Mesh(padBeamGeo, beamM); beam.renderOrder = 4; beam.layers.set(1);
+      g.add(base, top, glow, beam);
+      padGroup.add(g);
+      pads.push({ x: x, y: y, h: h, ux: ux, uy: uy, i: i, k: k, off: 0, g: g, topM: topM, glowM: glowM, beamM: beamM, pop: 0 });
+    }
+  }
+
   buildWorld();
 
   // ------------------------------------------------------------------ Auto
@@ -1363,6 +1474,54 @@
    * Leitplanke, am Boden (Rampe, Hang), an einem Ziel aus `missileTargets` (später andere Autos) oder nach 6 s.
    * Höchstens vier gleichzeitig, 0.55 s zwischen zwei Schüssen. Explosion: Feuerball, Rauchsäule, Funken, Trümmer,
    * Druckwelle am Boden, Brandfleck, Lichtblitz, Knall, Vibration und wackelnde Kamera. */
+  // Raketenvorrat und Aufsammeln an den Platten
+  let ammo = 0, noAmmoT = 0, padT = 0;
+  const padSparks = makeDrops(1500, { color: 0xffffff, gravity: 5, drag: 1.2, grow: 0, soft: false, additive: true, maxPx: 7 });
+  const padCol = new THREE.Color();
+  function noAmmo() {
+    DS.Audio.empty();
+    const now = performance.now();
+    if (now - noAmmoT > 1500) { noAmmoT = now; flash('Keine Raketen – über eine blinkende Platte fahren'); }
+  }
+  function updatePads(dt) {
+    padT += dt;
+    for (let n = 0; n < pads.length; n++) {
+      const p = pads[n];
+      if (p.off > 0) {                              // erloschen, nach 1 s wieder aktiv
+        p.off = Math.max(0, p.off - dt);
+        p.topM.color.setRGB(0.07, 0.07, 0.08); p.glowM.opacity = 0; p.beamM.opacity = 0;
+        if (p.off === 0) p.pop = 1;
+        continue;
+      }
+      // Aufsammeln: Auto über der Platte, am Boden
+      const dx = car.x - p.x, dy = car.y - p.y, al = dx * p.ux + dy * p.uy, la = -dx * p.uy + dy * p.ux;
+      if (!car.air && !car.loop && Math.abs(al) < PAD.half + 1.7 && Math.abs(la) < PAD.half + 0.8 && Math.abs(car.z - p.h) < 1.2) {
+        p.off = PAD.off;
+        const before = ammo;
+        ammo = Math.min(PAD.max, ammo + PAD.give);
+        flash(ammo > before ? '+' + (ammo - before) + ' Raketen' : 'Raketen voll');
+        DS.Audio.pickup();
+        wallHit = Math.max(wallHit, 2.5);
+        hud.ammoGot = true;
+        padCol.setHSL((padT * 0.35 + p.k * 0.1) % 1, 1, 0.6);
+        for (let q = 0; q < 160; q++) {
+          const a = Math.random() * 6.283, sp = 2 + Math.random() * 6;
+          padSparks.emit(p.x + (Math.random() - 0.5) * 3, p.y + (Math.random() - 0.5) * 3, p.h + 0.2, car.vx * 0.5 + Math.cos(a) * sp,
+            car.vy * 0.5 + Math.sin(a) * sp, 3 + Math.random() * 7, 0.02 + Math.random() * 0.02, 0.4 + Math.random() * 0.6, 1);
+        }
+        continue;
+      }
+      // farbig blinken: Farbe läuft durch, kurze helle Pulse
+      const hue = (padT * 0.35 + p.k * 0.1) % 1, pulse = Math.sin(padT * 8 + p.k * 1.7) > -0.2 ? 1 : 0.35;
+      p.pop = Math.max(0, p.pop - dt * 2.5);
+      const L = 0.5 + 0.12 * pulse + 0.3 * p.pop;
+      p.topM.color.setHSL(hue, 1, L);
+      p.glowM.color.setHSL(hue, 1, 0.5); p.glowM.opacity = 0.5 + 0.45 * pulse + 0.6 * p.pop;
+      p.beamM.color.setHSL(hue, 1, 0.55); p.beamM.opacity = 0.35 + 0.4 * pulse + 0.5 * p.pop;
+    }
+    padSparks.update(dt);
+  }
+
   const MSL = { MAX: 4, speed: 115, accel: 75, eject: 0.28, life: 6, alt: 0.55, cool: 0.55 };
   const missiles = [], missilePool = [];
   const missileTargets = [];                       // { x, y, z, r, onHit(m) }: für andere Autos, später
@@ -1440,8 +1599,10 @@
 
   function fireMissile() {
     if (fireCool > 0 || car.loop || car.fell) return false;
+    if (ammo <= 0) { noAmmo(); fireCool = 0.25; return false; }
     const slot = missilePool.find(function (p) { return !p.busy; });
     if (!slot) return false;
+    ammo--;
     const c = Math.cos(car.psi), s = Math.sin(car.psi), vf = Math.max(0, car.vx * c + car.vy * s);
     const m = { slot: slot, x: car.x + c * 2.35, y: car.y + s * 2.35, z: car.z + 0.78, dir: car.psi, v: vf + 9, vz: 2.4, t: 0, lit: false, acc: 0 };
     slot.busy = true;
@@ -1809,6 +1970,7 @@
   }
   function resetCar() {
     placeCar(4);
+    ammo = 0;                                       // Raketen gibt es erst auf den Platten
     lap.running = false; lap.time = 0; lap.mid = false; lap.prevIdx = 4;
   }
   let flashT = 0;
@@ -1831,6 +1993,7 @@
     skid.clear(); smoke.clear(); sparks.clear(); splash.clear(); spray.clear(); foam.clear(); drops.clear(); mist.clear(); mudDrops.clear();
     mudClumps.clear(); mudMist.clear();
     missiles.slice().forEach(function (m) { m.slot.busy = false; m.slot.g.position.y = -500; }); missiles.length = 0;
+    ammo = 0; padSparks.clear();
     boomFx.forEach(function (f) { f.clear(); });
     for (let k = 0; k < SCORCH_MAX; k++) scorch.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0));
     scorch.instanceMatrix.needsUpdate = true;
@@ -1993,7 +2156,7 @@
   // ------------------------------------------------------------------ HUD
   const hud = {
     speed: $('hudSpeed'), lat: $('hudLat'), beta: $('hudBeta'), drift: $('hudDrift'),
-    lap: $('hudLap'), best: $('hudBest'), gF: $('gripF'), gR: $('gripR'),
+    lap: $('hudLap'), best: $('hudBest'), ammo: $('hudAmmo'), ammoShown: -1, ammoGot: false, gF: $('gripF'), gR: $('gripR'),
     thr: $('barThr'), brk: $('barBrk'), steer: $('barSteer'), charge: $('barCharge'), boost: $('barBoost'),
     g: $('gmeter'), mini: $('minimap'), latS: 0, longS: 0, betaS: 0
   };
@@ -2073,6 +2236,11 @@
     hud.steer.style.left = (50 + input.steer * 46) + '%';
 
     hud.lap.textContent = fmtTime(lap.time);
+    if (hud.ammoShown !== ammo || hud.ammoGot) {
+      hud.ammo.textContent = ammo; hud.ammo.classList.toggle('has', ammo > 0);
+      if (hud.ammoGot) { hud.ammo.classList.remove('got'); void hud.ammo.offsetWidth; hud.ammo.classList.add('got'); hud.ammoGot = false; }
+      hud.ammoShown = ammo;
+    }
     hud.best.textContent = 'Beste Runde ' + (lap.best ? fmtTime(lap.best) : '–') + (lap.last ? ' · Letzte ' + fmtTime(lap.last) : '');
 
     // G-Kreis: Ring = Haftgrenze, Punkt = aktuelle Beschleunigung
@@ -2092,6 +2260,11 @@
     const m = hud.mini.getContext('2d');
     m.clearRect(0, 0, hud.mini.width, hud.mini.height);
     m.drawImage(miniBg, 0, 0);
+    for (let n = 0; n < pads.length; n++) {         // Raketen-Platten
+      const p = pads[n];
+      m.fillStyle = p.off > 0 ? '#555a60' : 'hsl(' + Math.round(((padT * 0.35 + p.k * 0.1) % 1) * 360) + ',100%,60%)';
+      m.fillRect(mini.X(p.x) - 2 * dpr, mini.Y(p.y) - 2 * dpr, 4 * dpr, 4 * dpr);
+    }
     m.fillStyle = '#ffb400';
     m.beginPath(); m.arc(mini.X(car.x), mini.Y(car.y), 4 * dpr, 0, Math.PI * 2); m.fill();
   }
@@ -2536,6 +2709,7 @@
     wetStep(fdt);
     rockStep(fdt);
     updateMissiles(fdt);
+    updatePads(fdt);
     drops.update(fdt);
     mudDrops.update(fdt);
     mudClumps.update(fdt);
@@ -2920,7 +3094,8 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
+    setCar: setCar, susp: susp, fire: fireMissile, pads: function () { return pads; },
+    getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };
 })(window.DS = window.DS || {});
