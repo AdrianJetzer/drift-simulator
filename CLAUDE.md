@@ -145,8 +145,12 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
 Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.5 m:
 
 1. **Rundkurs**: Catmull-Rom durch Kontrollpunkte, rund 1600 m, mit Rally-Abschnitt im Sumpf, Steinfeld und Furt
-   (siehe unten). Flach bis auf die zwei Dämme
-   der Furt, darum gilt `hasHeight` jetzt auch hier.
+   (siehe unten). Flach bis auf die zwei Dämme der Furt und den Ziel-Kicker, darum gilt `hasHeight` auch hier.
+   - Ziel-Kicker (Wunsch: «damit man durch die Laser-Lichter fliegt»): Rampe 20 m lang und 6 m hoch, Kante 20 m vor der
+     Start-Ziel-Linie beim ersten Scannerpaar, ohne Lücke (wie der Kicker auf der Achterbahn). Davor nur 25 m gerade nach
+     einer engen Kurve, weiter vorn ging nicht. Gemessen: Absprung 127–172 km/h, über den Scannern 9–17 m hoch, Landung
+     50–100 m nach der Linie, 4–6 m neben der Mitte (die Rampe zeigt 2 Grad schräg). Ohne Lenken aus der Kurve heraus
+     landet man auf der Wiese, mit Lenken nicht.
 2. **Sprungkurs**: aus Geraden und Kreisbögen (`pathBuilder`), rund 1480 m, mit Höhenprofil:
    - zwei Sprünge (Rampe 3.2 m hoch, Lücken 22 m und 30 m mit Wassergraben, Landerampe 2.4 m hoch),
      nötig sind etwa 100 und 120 km/h an der Kante
@@ -258,6 +262,29 @@ Auf Wunsch «auf der ersten strecke "dirt" section …, das Auto fährt dann dur
   Boden, sonst sieht man die Spritzer auf dem Schlamm nicht. Kein Reifenrauch im Schlamm. Braune Furchen im Sumpf
   und 35 m braune Spuren danach. Gemessen: rund 0.2 ms je Bild für alle Partikel. Ton «Sumpf» in `audio.js`: tiefes, unruhiges Schmatzen (`soundState.mud`).
   Der Controller rüttelt leicht.
+
+## Raketenwerfer (`js/main.js`, `js/audio.js`)
+
+Auf Wunsch: «bei "Space-Taste" kommt eine epische Cruise-Missile aus dem Auto "vorne", es dient später dazu, andere
+Autos abzuknallen. Die Rakete explodiert beim Kontakt mit anderen Objekten, z.B. Rand bei der Kurve, später Auto».
+
+- Tasten: Leertaste oder □ feuert. Drift-Taste und Handbremse liegen darum auf der Tastatur neu auf Shift (vorher
+  Leertaste), am Controller weiter ✕ oder R1.
+- `fireMissile()`: höchstens vier Raketen gleichzeitig (Vorrat `missilePool`, vorab gebaut und unter dem Boden
+  geparkt, damit die Shader beim Laden übersetzt werden), 0.55 s zwischen zwei Schüssen. Start 2.35 m vor der
+  Wagenmitte, Ausstoss mit leichtem Bogen, Zündung nach 0.28 s, dann bis 115 m/s. Rückstoss in der Federung.
+- `updateMissiles()` je Bild in `simulate()`: fliegt geradeaus in Abschussrichtung und folgt dem Gelände in 55 cm Höhe
+  (Marschflugkörper). Schritte von höchstens 0.5 m, damit sie nicht durch die Leitplanke tunnelt. Explodiert an der
+  Leitplanke (seitlich über dem Rand und tiefer als 85 cm über der Fahrbahn, Leitplanken sind 80 cm hoch), am Boden
+  (Rampe, Hang), weit neben der Strecke, an einem Ziel oder nach 6 s.
+- Ziele für später: `missileTargets` (in `DS.app.missileTargets`), Einträge `{ x, y, z, r, onHit(m), onBlast(x, y, z) }`.
+  `onHit` bei Treffer, `onBlast` für alles im Umkreis von 8 m um eine Explosion. Noch leer.
+- `explode()`: Feuerball (`fireCore`, `fireOuter`, additiv, nach dem Rauch gezeichnet), Rauchsäule (`boomSmoke`),
+  Funken (`embers`), Trümmer (`spray`), Druckwelle am Boden (`rings`), Brandfleck (`scorch`, bleibt, höchstens 24),
+  greller Blitz (`boomFlash`), Lichtblitz (`boomLight`, eine `PointLight`, immer vorhanden, damit sich die Zahl der
+  Lichter nie ändert), Knall (`DS.Audio.boom`, leiser mit Abstand), Vibration und wackelnde Kamera (`camShake`).
+  Rauchspur und Flamme beim Flug. Alle Effekte auf Ebene 1 (nicht in der Wasserspiegelung), die Rakete selbst schon.
+- Gemessen: sechs Raketen schnell hintereinander, 0.6 ms je Bild im Median, höchstens 5.8 ms.
 
 ## Lichtshow an Start und Ziel (`js/main.js`)
 
@@ -425,13 +452,16 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=48 ist auf dem Server (21.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
-  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung. Danach Geändertes ist nur lokal.
+- Stand v=53 ist auf dem Server (21.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
 - Sumpf: vom Benutzer gefahren («sehr gut»), danach zum Rally-Abschnitt umgebaut, das ist noch nicht gefahren.
   Testfahrer mit vorsichtigem Tempo: Runde 78 s, kein Leitplankenkontakt.
 - Furt, Abendsonne, Scheinwerfer: vom Benutzer gesehen, Spritzwasser danach zweimal verstärkt.
+- Ziel-Kicker auf dem Rundkurs: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
+- Raketenwerfer: im Standbild und mit Messung geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
+  Drift auf der Tastatur jetzt Shift statt Leertaste.
 - Lichtshow: im Standbild geprüft (drei Programme), vom Benutzer noch nicht gesehen.
 - Steinfeld: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
   Ganze Runde Rundkurs mit Testfahrer 34.8 s, ohne Abheben an den Dämmen.

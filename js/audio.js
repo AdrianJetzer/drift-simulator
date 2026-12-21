@@ -287,6 +287,39 @@
           burst(filter('lowpass', 650, 0.8), 0.12, 1.6 * a);
           burst(filter('bandpass', 2600, 1.8), 0.05, 0.9 * a);
         },
+        /* Rakete startet, a = 0..1: dumpfer Ausstoss, dann fauchender Motor, der sich entfernt */
+        launch: function (a) {
+          const t = ctx.currentTime;
+          const o = ctx.createOscillator(), og = gain(0);
+          o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+          og.gain.setValueAtTime(0.9 * a, t); og.gain.exponentialRampToValueAtTime(0.0008, t + 0.25);
+          chain(o, og, fx); o.start(t); o.stop(t + 0.28);
+          const s = ctx.createBufferSource(); s.buffer = white; s.loop = true;
+          const f = filter('bandpass', 400, 0.9), g = gain(0);
+          f.frequency.setValueAtTime(350, t + 0.2); f.frequency.exponentialRampToValueAtTime(2600, t + 0.6);
+          f.frequency.exponentialRampToValueAtTime(900, t + 2.2);
+          g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(0.5 * a, t + 0.24);
+          g.gain.exponentialRampToValueAtTime(2.2 * a, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0008, t + 2.4);
+          chain(s, f, g, fx); s.start(t, Math.random() * 1.5); s.stop(t + 2.5);
+        },
+        /* Explosion, a = 0..1 (nah = 1): tiefer Knall, Donnergrollen, Knistern */
+        boom: function (a) {
+          const t = ctx.currentTime;
+          const o = ctx.createOscillator(), og = gain(0);
+          o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(24, t + 0.9);
+          og.gain.setValueAtTime(1.4 * a, t); og.gain.exponentialRampToValueAtTime(0.0008, t + 1.3);
+          chain(o, og, fx); o.start(t); o.stop(t + 1.35);
+          const burst = function (fl, dur, level, attack) {
+            const s = ctx.createBufferSource(); s.buffer = white; s.loop = true;
+            const g = gain(0);
+            g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(level, t + (attack || 0.006));
+            g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+            chain(s, fl, g, fx); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
+          };
+          burst(filter('lowpass', 520, 0.7), 1.6, 3.2 * a);              // Druckwelle und Grollen
+          burst(filter('bandpass', 1800, 0.7), 0.35, 1.6 * a);           // Knall
+          burst(filter('highpass', 3500, 0.7), 0.9, 0.45 * a, 0.05);     // Knistern, Splitter
+        },
         /* Boost zündet */
         whoosh: function () {
           const t = ctx.currentTime;
@@ -332,7 +365,7 @@
   }
 
   // ------------------------------------------------------------------ Laufzeit
-  let ctx = null, graph = null, building = false, enabled = true, volume = 0.7, lastHit = 0, lastRock = 0, wasBoost = false;
+  let ctx = null, graph = null, building = false, enabled = true, volume = 0.7, lastHit = 0, lastRock = 0, lastBoom = 0, wasBoost = false;
   const drive = createDrive();
 
   function applyVolume() {
@@ -388,6 +421,14 @@
       if (now - lastHit < 0.13) return;
       lastHit = now;
       graph.hit(Math.pow(clamp(strength / 14, 0.05, 1), 0.6));     // auch leichte Streifer sollen hörbar sein
+    },
+    launch: function (a) { if (graph && ctx.state === 'running') graph.launch(clamp(a, 0.1, 1)); },
+    boom: function (a) {
+      if (!graph || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      if (now - lastBoom < 0.06) return;
+      lastBoom = now;
+      graph.boom(clamp(a, 0.05, 1));
     },
     rock: function (strength) {
       if (!graph || ctx.state !== 'running') return;

@@ -78,8 +78,12 @@
     // Furt: auf der Geraden vor dem Ziel taucht die Strasse 40 m lang 36 cm unter Wasser. Damit das Wasser nicht
     // aus der Strecke läuft, liegt davor und danach ein Damm (75 cm), der Wasserspiegel liegt dazwischen.
     const F0 = L - 223, F1 = L - 183;
+    // Ziel-Kicker: Rampe 20 m lang und 6 m hoch, Kante 20 m vor der Start-Ziel-Linie, beim ersten Scannerpaar. Davor
+    // 25 m gerade nach der Kurve. Man fliegt über die Linie mitten durch die Lichtshow und landet auf der Start-Ziel-Geraden
+    // (ein Sprung ohne Lücke wie auf der Achterbahn).
     return {
-      dense: dense, jumps: [], banks: [], dirt: [{ s0: sAt[RALLY0 * 40] - 6, s1: sAt[(RALLY1 - 1) * 40] + 10 }],
+      dense: dense, jumps: [{ s: L - 20, ramp: 20, height: 6, gap: 0, land: 0, landH: 0 }], banks: [],
+      dirt: [{ s0: sAt[RALLY0 * 40] - 6, s1: sAt[(RALLY1 - 1) * 40] + 10 }],
       rocks: [{ s0: L - 405, s1: L - 315 }],      // Steinfeld: Schotter und Steine in allen Grössen
       fords: [{ s0: F0, s1: F1, level: 0.36 }],
       hills: [[F0 - 48, 0], [F0 - 24, 0.75], [F0 - 14, 0.75], [F0 + 4, 0], [F1 - 4, 0], [F1 + 14, 0.75], [F1 + 24, 0.75],

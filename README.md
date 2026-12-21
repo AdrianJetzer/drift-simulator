@@ -25,7 +25,8 @@ sobald eine Taste daran gedrückt wird.
 | Lenken | Linker Stick | A / D oder Pfeiltasten |
 | Gas | R2 | W oder Pfeil hoch |
 | Bremse, Rückwärts | L2 | S oder Pfeil runter |
-| Drift-Taste (Arcade), Handbremse (Simulation) | ✕ oder R1 | Leertaste |
+| Drift-Taste (Arcade), Handbremse (Simulation) | ✕ oder R1 | Shift |
+| Rakete abfeuern | □ | Leertaste |
 | Kamera wechseln | △ | C |
 | Zurück zum Start | Options | R |
 | Strecke wechseln | Share | T |
@@ -43,6 +44,8 @@ sobald eine Taste daran gedrückt wird.
 - **Ton**: V8-Motor, Reifenquietschen, Leitplanke.
 - **Rally-Auto** aus Blender, detailliert (Skript `blender/rally.py`, Modell `models/rally.glb`).
 - **Start**: Jedes Spiel beginnt auf dem Rundkurs in der Sicht von hinten.
+- **Ziel-Kicker** auf dem Rundkurs: Sprung über die Ziellinie mitten durch die Laser der Lichtshow.
+- **Raketenwerfer**: Leertaste oder □ feuert eine Cruise-Missile, die an der Leitplanke explodiert.
 - **Lichtshow** an Start und Ziel: je Seite sechs Scanner mit Lichtkegeln und Lasern, Farben und Muster wechseln.
 - **Federung**: Die Karosserie federt auf Rampen ein und wippt nach der Landung nach.
 - **Rally-Abschnitt im Sumpf** auf dem Rundkurs: vier enge Haarnadeln im Schlamm, ohne Reifenquietschen, das Auto wird
