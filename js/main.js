@@ -47,15 +47,15 @@
   const CAM_LABEL = { follow: 'von oben', chase: 'von hinten', overview: 'Übersicht' };
   const ui = {
     mode: saved.mode === 'sim' ? 'sim' : 'arcade',
-    cam: CAMS.indexOf(saved.cam) >= 0 ? saved.cam : 'follow',
+    cam: 'chase',                                  // jedes Spiel beginnt in der Sicht von hinten (Wunsch des Benutzers)
     zoom: saved.zoom || 45,
     sound: saved.sound !== false,
     volume: typeof saved.volume === 'number' ? saved.volume : 70,
     rumble: saved.rumble !== false,
     marks: saved.marks !== false,
+    puddles: saved.puddles !== false,
     panelHidden: !!saved.panelHidden,
-    track: saved.track > 0 && saved.track < DS.TRACKS.length ? saved.track | 0 : 0,
-    carModel: saved.car > 0 && saved.car < DS.Cars.list.length ? saved.car | 0 : 0
+    track: 0                                       // und auf dem Rundkurs; gewechselt wird im Spiel
   };
   let params = paramsBy[ui.mode];
   function derive() { return ui.mode === 'sim' ? DS.derive(paramsBy.sim) : DS.Arcade.derive(paramsBy.arcade); }
@@ -67,13 +67,13 @@
         arcade: { params: paramsBy.arcade, preset: presetBy.arcade },
         sim: { params: paramsBy.sim, preset: presetBy.sim },
         track: ui.track, cam: ui.cam, zoom: ui.zoom, sound: ui.sound, volume: ui.volume, rumble: ui.rumble, marks: ui.marks, panelHidden: ui.panelHidden,
-        car: ui.carModel
+        puddles: ui.puddles
       }));
     } catch (e) { /* Speicher nicht verfügbar */ }
   }
 
   let track = DS.buildTrack(ui.track, TRACK_WIDTH, 1.5);
-  const car = Object.assign(DS.Physics.createCar(), DS.Arcade.createCar(), { z: 0, vz: 0, gz: 0, air: false, squash: 0, airSteer: 0, loop: null, fell: false, offIdx: 0, wide: false, kick: 0 });
+  const car = Object.assign(DS.Physics.createCar(), DS.Arcade.createCar(), { z: 0, vz: 0, gz: 0, air: false, squash: 0, airSteer: 0, loop: null, fell: false, offIdx: 0, wide: false, kick: 0, mud: 0, ford: 0, gravel: 0 });
   const bests = [];                              // beste Runde je Strecke
   const input = { steer: 0, throttle: 0, brake: 0, handbrake: false };
   let wallHit = 0;                               // Stärke des letzten Schlags an der Leitplanke (für die Vibration)
@@ -89,17 +89,60 @@
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x47763a);
+  // Später Nachmittag: Die Sonne steht tief im Westen (rund 10 Grad hoch), warmes Licht, lange Schatten.
+  // Dieselbe Richtung gilt für Licht, Schatten, Sonnenscheibe am Himmel, Spiegelung im Lack und Glitzern im Wasser.
+  const SUN_DIR = new THREE.Vector3(-0.80, 0.18, -0.57).normalize();
+  // Spiegelung für glänzende Materialien (Lack, Glas, Chrom, Wasser): Abendhimmel, Horizont, Boden und die Sonne.
+  // Die matte Welt ist davon nicht betroffen.
+  scene.environment = (function () {
+    const env = new THREE.Scene(), geo = new THREE.SphereGeometry(50, 32, 16), col = [], c = new THREE.Color();
+    const pos = geo.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const y = pos.getY(k) / 50;
+      if (y > 0.05) c.setRGB(0.42 + 0.5 * (1 - y), 0.52 + 0.28 * (1 - y), 0.78 - 0.1 * (1 - y));   // Himmel, unten warm
+      else if (y > -0.05) c.setRGB(0.98, 0.78, 0.55);                                            // Horizont
+      else c.setRGB(0.15, 0.15, 0.12);                                                           // Boden
+      col.push(c.r, c.g, c.b);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    env.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+    const sunM = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(40, 30, 18) });
+    const sunP = new THREE.Mesh(new THREE.CircleGeometry(2.2, 24), sunM);
+    sunP.position.copy(SUN_DIR).multiplyScalar(45); sunP.lookAt(0, 0, 0); env.add(sunP);
+    const glowM = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.2, 1.5, 0.9) });
+    const glowP = new THREE.Mesh(new THREE.CircleGeometry(9, 24), glowM);
+    glowP.position.copy(SUN_DIR).multiplyScalar(46); glowP.lookAt(0, 0, 0); env.add(glowP);
+    const soft = new THREE.Mesh(new THREE.PlaneGeometry(30, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.6, 1.7, 1.9) }));
+    soft.position.set(10, 40, 15); soft.lookAt(0, 0, 0); env.add(soft);
+    const pm = new THREE.PMREMGenerator(renderer), tex = pm.fromScene(env, 0.02).texture;
+    pm.dispose();
+    return tex;
+  })();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 3000);
   camera.up.set(0, 0, -1);         // Norden (physikalisch +y) ist auf dem Bildschirm oben
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x5a6b4a, 1.5));
-  const sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
-  const SUN_DIR = new THREE.Vector3(-0.55, 1, -0.4).normalize();
+  scene.add(new THREE.HemisphereLight(0xc4d2ea, 0x56603f, 1.2));
+  const sun = new THREE.DirectionalLight(0xffc68e, 3.6);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.05;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.08;
   scene.add(sun); scene.add(sun.target);
+
+  // Himmel mit Abendlicht und Sonnenscheibe (nur in der Sicht von hinten zu sehen, von oben sieht man den Boden)
+  const SKY_HORIZON = new THREE.Color(0xf0c79a);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1200, 48, 24), new THREE.ShaderMaterial({
+    uniforms: {
+      uSun: { value: SUN_DIR }, uZenith: { value: new THREE.Color(0x3d6fae) }, uHorizon: { value: SKY_HORIZON },
+      uGround: { value: new THREE.Color(0x8d8f74) }, uSunCol: { value: new THREE.Color(0xffb46a) }
+    },
+    vertexShader: ['varying vec3 vDir;', 'void main() {', '  vec4 w = modelMatrix * vec4(position, 1.0);', '  vDir = w.xyz - cameraPosition;', '  gl_Position = projectionMatrix * viewMatrix * w;', '}'].join('\n'),
+    fragmentShader: ['uniform vec3 uSun, uZenith, uHorizon, uGround, uSunCol;', 'varying vec3 vDir;', 'void main() {', '  vec3 d = normalize(vDir);', '  float h = d.y;', '  vec3 sky = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.42));', '  if (h < 0.0) sky = mix(uHorizon, uGround, clamp(-h * 5.0, 0.0, 1.0));', '  float s = max(dot(d, uSun), 0.0);', '  sky += uSunCol * (pow(s, 5.0) * 0.32 + pow(s, 48.0) * 0.55 + pow(s, 900.0) * 1.2);   // Schein um die Sonne', '  sky = mix(sky, vec3(1.0, 0.97, 0.88), smoothstep(0.99950, 0.99972, s));               // Sonnenscheibe', '  gl_FragColor = vec4(sky, 1.0);', '  #include <tonemapping_fragment>', '  #include <colorspace_fragment>', '}'].join('\n'),
+    side: THREE.BackSide, depthWrite: false, fog: false
+  }));
+  skyDome.renderOrder = -10;
+  skyDome.frustumCulled = false;
+  scene.add(skyDome);
 
   function noiseTexture(base, strength, size, blotches, seed) {
     const c = document.createElement('canvas'); c.width = c.height = size;
@@ -515,6 +558,508 @@
     mesh.castShadow = true;
     world.add(mesh);
   })();
+  buildMud();
+  buildFord();
+  buildRocks();
+  buildLightShow();
+  buildPuddles();
+  }
+
+  // ------------------------------------------------------------------ Lichtshow an Start und Ziel
+  /* Je Seite sechs grosse Scanner auf Sockeln neben der Strecke, 8 m auseinander rund um die Startlinie. Jeder hat einen
+   * breiten Lichtkegel, einen Fächer aus fünf Laserstrahlen und wirft einen farbigen Lichtfleck, wo der Kegel den
+   * Boden trifft. Sechs Programme wechseln alle 9 s (Schwenken, Kreuzen, Welle, Fächer, Boden mit Blitzen, Kreise),
+   * die Farben laufen durch, als Regenbogen, gegenläufig oder im Wechsel. Alles additiv, ohne echte Lichter (billig). */
+  const SHOW = { fixtures: [], t: 0, built: false };
+  const BEAM_L = 75, LASER_L = 110, LASERS = 5;
+  const beamGeo = new THREE.CylinderGeometry(2.6, 0.14, BEAM_L, 20, 1, true).translate(0, BEAM_L / 2, 0);
+  const laserGeo = new THREE.CylinderGeometry(0.035, 0.035, LASER_L, 5, 1, true).translate(0, LASER_L / 2, 0);
+  const laserFade = (function () {
+    const c = document.createElement('canvas'); c.width = 4; c.height = 128;
+    const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,1)');
+    g.fillStyle = gr; g.fillRect(0, 0, 4, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const spotTex = (function () {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const showMetal = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.45, metalness: 0.7, envMapIntensity: 0.8 });
+  const showDark = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.6, metalness: 0.3 });
+  let laserMesh = null, spotMesh = null;
+  function buildLightShow() {
+    SHOW.fixtures = []; laserMesh = null; spotMesh = null;
+    const N = track.N, hw = track.width / 2, g = new THREE.Group();
+    world.add(g);
+    [-1, 1].forEach(function (sd) {
+      [-20, -12, -4, 4, 12, 20].forEach(function (along, k) {
+        const i = ((Math.round(along / track.ds) % N) + N) % N, off = sd * (hw + 3.4);
+        const nx = -track.ty[i], ny = track.tx[i];
+        const x = track.px[i] + nx * off, y = track.py[i] + ny * off, h0 = track.hasHeight ? track.hAt(i, 0, sd * hw) : 0;
+        const f = { sd: sd, k: k, x: x, y: y, h: h0 + 3.6, F: new THREE.Vector3(-nx * sd, 0, ny * sd), pan: 0, tilt: 0.4,
+          col: new THREE.Color(), dir: new THREE.Vector3(), int: 1 };
+        // Sockel mit Traverse, Bügel und Kopf
+        const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 1.4), showDark); base.position.set(x, h0 + 0.25, -y);
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 2.6, 10), showMetal); mast.position.set(x, h0 + 1.8, -y);
+        g.add(base, mast);
+        f.yoke = new THREE.Group(); f.yoke.position.set(x, h0 + 3.1, -y); g.add(f.yoke);
+        const arm = new THREE.BoxGeometry(0.14, 0.9, 0.14);
+        const a1 = new THREE.Mesh(arm, showMetal), a2 = new THREE.Mesh(arm, showMetal), bar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.1), showMetal);
+        a1.position.set(0, 0.45, 0.5); a2.position.set(0, 0.45, -0.5); f.yoke.add(a1, a2, bar);
+        f.head = new THREE.Group(); f.head.position.set(x, f.h, -y); g.add(f.head);
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, 1.1, 18).translate(0, -0.2, 0), showDark);
+        f.lensMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.34, 20).rotateX(-Math.PI / 2).translate(0, 0.36, 0), f.lensMat);
+        f.head.add(body, lens);
+        f.beamMat = new THREE.ShaderMaterial({
+          uniforms: { uColor: { value: f.col }, uInt: { value: 1 }, uLen: { value: BEAM_L } },
+          vertexShader: ['uniform float uLen;', 'varying float vL;', 'varying vec3 vN;', 'varying vec3 vV;', 'void main() {', '  vec4 w = modelMatrix * vec4(position, 1.0);', '  vL = clamp(position.y / uLen, 0.0, 1.0);', '  vN = normalize(mat3(modelMatrix) * normal);', '  vV = normalize(cameraPosition - w.xyz);', '  gl_Position = projectionMatrix * viewMatrix * w;', '}'].join('\n'),
+          fragmentShader: ['uniform vec3 uColor;', 'uniform float uInt;', 'varying float vL;', 'varying vec3 vN;', 'varying vec3 vV;', 'void main() {', '  float core = pow(abs(dot(normalize(vN), normalize(vV))), 1.8);   // Mitte des Kegels heller als der Rand', '  float fade = pow(1.0 - vL, 1.4) * smoothstep(0.0, 0.03, vL);', '  gl_FragColor = vec4(uColor * (0.25 + 1.2 * core) * fade * uInt, 1.0);', '  #include <colorspace_fragment>', '}'].join('\n'),
+          transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false
+        });
+        f.beam = new THREE.Mesh(beamGeo, f.beamMat);
+        f.beam.position.set(x, f.h + 0.3, -y); f.beam.frustumCulled = false; f.beam.renderOrder = 6;
+        g.add(f.beam);
+        SHOW.fixtures.push(f);
+      });
+    });
+    laserMesh = new THREE.InstancedMesh(laserGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, alphaMap: laserFade,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), SHOW.fixtures.length * LASERS);
+    laserMesh.frustumCulled = false; laserMesh.renderOrder = 7;
+    spotMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+      map: spotTex, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), SHOW.fixtures.length);
+    spotMesh.frustumCulled = false; spotMesh.renderOrder = 4;
+    const c0 = new THREE.Color(0, 0, 0);
+    for (let k = 0; k < SHOW.fixtures.length * LASERS; k++) laserMesh.setColorAt(k, c0);
+    for (let k = 0; k < SHOW.fixtures.length; k++) spotMesh.setColorAt(k, c0);
+    g.add(laserMesh, spotMesh);
+    SHOW.built = true;
+  }
+  const SH_up = new THREE.Vector3(0, 1, 0), SH_R = new THREE.Vector3(), SH_q = new THREE.Quaternion(), SH_m = new THREE.Matrix4();
+  const SH_d = new THREE.Vector3(), SH_p = new THREE.Vector3(), SH_s = new THREE.Vector3(), SH_c = new THREE.Color();
+  /* Programme: Schwenk- und Neigewinkel (rad, Neigung 0 = waagrecht, positiv = in den Himmel), Farbe, Helligkeit */
+  function showPattern(p, f, t, out) {
+    const k = f.k, sd = f.sd, side = sd > 0 ? 0.5 : 0;
+    switch (p) {
+      case 0:   // alle schwenken gemeinsam über die Strecke, Farbe läuft durch
+        out.pan = 0.7 * Math.sin(t * 1.1); out.tilt = 0.32 + 0.18 * Math.sin(t * 0.6);
+        out.hue = (t * 0.08) % 1; out.spread = 0.12; out.int = 1; break;
+      case 1:   // Kreuz: beide Seiten gegenläufig, Komplementärfarben
+        out.pan = sd * 0.65 * Math.sin(t * 1.6); out.tilt = 0.45 + 0.1 * Math.sin(t * 3.2);
+        out.hue = (t * 0.05 + side) % 1; out.spread = 0.2 + 0.15 * Math.sin(t * 2); out.int = 1; break;
+      case 2:   // Welle läuft die Reihe entlang, Regenbogen
+        out.pan = 0.55 * Math.sin(t * 2.2 - k * 0.7); out.tilt = 0.3 + 0.3 * Math.sin(t * 2.2 - k * 0.7 + 1.4);
+        out.hue = (k / 6 + t * 0.12 + side * 0.3) % 1; out.spread = 0.1; out.int = 1; break;
+      case 3:   // Fächer öffnet und schliesst sich, zwei Farben im Wechsel
+        out.pan = (k - 2.5) * 0.22 * Math.sin(t * 0.9); out.tilt = 0.7 + 0.15 * Math.sin(t * 1.3 + k);
+        out.hue = ((k + (sd > 0 ? 1 : 0)) % 2 ? 0.83 : 0.5) + 0.04 * Math.sin(t); out.spread = 0.45 * (0.5 + 0.5 * Math.sin(t * 0.9)); out.int = 1; break;
+      case 4:   // Boden: Kegel tanzen auf der Strasse, kurze Blitze
+        out.pan = 0.5 * Math.sin(t * 1.7 + k * 0.9 + sd); out.tilt = -0.32 + 0.12 * Math.sin(t * 2.3 + k);
+        out.hue = (0.95 + 0.1 * Math.sin(t * 0.7 + k)) % 1; out.spread = 0.25;
+        out.int = (Math.sin(t * 22 + k * 1.3) > 0.2 || (t % 2.2) > 1.4) ? 1.25 : 0.15; break;
+      default:  // Kreise, jede Lampe etwas versetzt
+        out.pan = 0.45 * Math.cos(t * 2 + k * 0.55 + side * 3.1); out.tilt = 0.4 + 0.3 * Math.sin(t * 2 + k * 0.55 + side * 3.1);
+        out.hue = (t * 0.15 + k * 0.05) % 1; out.spread = 0.18; out.int = 1;
+    }
+  }
+  const SH_o = { pan: 0, tilt: 0, hue: 0, spread: 0, int: 1 }, SH_o2 = { pan: 0, tilt: 0, hue: 0, spread: 0, int: 1 };
+  function updateLightShow(dt) {
+    if (!SHOW.built || !laserMesh) return;
+    SHOW.t += dt;
+    const t = SHOW.t, P = 9, prog = Math.floor(t / P) % 6, next = (prog + 1) % 6, ph = (t % P) / P;
+    const mix = ph > 0.9 ? (ph - 0.9) / 0.1 : 0;     // die letzte Sekunde gleitet ins nächste Programm
+    SHOW.fixtures.forEach(function (f, n) {
+      showPattern(prog, f, t, SH_o);
+      if (mix > 0) {
+        showPattern(next, f, t, SH_o2);
+        SH_o.pan += (SH_o2.pan - SH_o.pan) * mix; SH_o.tilt += (SH_o2.tilt - SH_o.tilt) * mix;
+        SH_o.spread += (SH_o2.spread - SH_o.spread) * mix; SH_o.int += (SH_o2.int - SH_o.int) * mix;
+        if (mix > 0.5) SH_o.hue = SH_o2.hue;
+      }
+      f.pan += (SH_o.pan - f.pan) * Math.min(1, dt * 10); f.tilt += (SH_o.tilt - f.tilt) * Math.min(1, dt * 10);
+      f.col.setHSL(((SH_o.hue % 1) + 1) % 1, 1, 0.5);
+      f.int = SH_o.int;
+      // Richtung: quer über die Strecke (F), um die Senkrechte geschwenkt, dann geneigt
+      SH_R.crossVectors(f.F, SH_up);
+      f.dir.copy(f.F).multiplyScalar(Math.cos(f.pan)).addScaledVector(SH_R, Math.sin(f.pan)).multiplyScalar(Math.cos(f.tilt))
+        .addScaledVector(SH_up, Math.sin(f.tilt)).normalize();
+      SH_q.setFromUnitVectors(SH_up, f.dir);
+      f.beam.quaternion.copy(SH_q); f.head.quaternion.copy(SH_q);
+      f.yoke.rotation.y = Math.atan2(-f.dir.z, f.dir.x) - Math.PI / 2;
+      f.beamMat.uniforms.uInt.value = 0.22 * f.int;
+      f.lensMat.color.copy(f.col).multiplyScalar(0.4 + 0.6 * Math.min(1, f.int));
+      // Laserfächer um den Kegel
+      for (let l = 0; l < LASERS; l++) {
+        const a = (l - (LASERS - 1) / 2) * SH_o.spread;
+        SH_d.copy(f.F).multiplyScalar(Math.cos(f.pan + a)).addScaledVector(SH_R, Math.sin(f.pan + a)).multiplyScalar(Math.cos(f.tilt + 0.05 * l))
+          .addScaledVector(SH_up, Math.sin(f.tilt + 0.05 * l)).normalize();
+        SH_q.setFromUnitVectors(SH_up, SH_d);
+        SH_m.compose(SH_p.set(f.x, f.h + 0.3, -f.y), SH_q, SH_s.set(1, 1, 1));
+        laserMesh.setMatrixAt(n * LASERS + l, SH_m);
+        SH_c.copy(f.col).offsetHSL(l * 0.03, 0, 0).multiplyScalar(0.55 * f.int);
+        laserMesh.setColorAt(n * LASERS + l, SH_c);
+      }
+      // Lichtfleck, wo der Kegel den Boden trifft
+      const gy = f.h - 3.6, sDist = f.dir.y < -0.03 ? (gy + 0.06 - (f.h + 0.3)) / f.dir.y : -1;
+      if (sDist > 0 && sDist < BEAM_L) {
+        const r = 0.6 + 2.6 * sDist / BEAM_L, stretch = 1 / Math.max(0.25, -f.dir.y);
+        SH_q.setFromAxisAngle(SH_up, Math.atan2(-f.dir.z, f.dir.x));
+        SH_m.compose(SH_p.set(f.x + f.dir.x * sDist, gy + 0.07, -f.y + f.dir.z * sDist), SH_q, SH_s.set(r * 2 * Math.min(stretch, 4), 1, r * 2));
+        spotMesh.setMatrixAt(n, SH_m);
+        spotMesh.setColorAt(n, SH_c.copy(f.col).multiplyScalar(0.9 * f.int * (1 - sDist / BEAM_L)));
+      } else {
+        SH_m.makeScale(0, 0, 0); spotMesh.setMatrixAt(n, SH_m);
+      }
+    });
+    laserMesh.instanceMatrix.needsUpdate = true; laserMesh.instanceColor.needsUpdate = true;
+    spotMesh.instanceMatrix.needsUpdate = true; spotMesh.instanceColor.needsUpdate = true;
+  }
+
+  // ------------------------------------------------------------------ Steinfeld (track.rock, Rundkurs)
+  /* Schotter über die ganze Breite, rund 220 kleine Steine, über die man fährt (sie heben das Rad, schütteln die
+   * Karosserie, versetzen und bremsen das Auto ein wenig), und 12 Felsbrocken, an denen man abprallt wie an einer
+   * Mauer. Fester Zufall, also immer gleich. Steine: rockStep() je Bild, Felsbrocken: collideRocks() je Physikschritt. */
+  let smallRocks = [], boulders = [];
+  const ROCK_COUNT = 1100, BOULDERS = 0;
+  const rockBox = { x0: 0, x1: 0, y0: 0, y1: 0 };
+  const gravelMat = new THREE.MeshLambertMaterial({ map: noiseTexture('#7a7468', 0.3, 256, 140, 21) });
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x8d877c, roughness: 0.95, metalness: 0, flatShading: true, envMapIntensity: 0.4 });
+  const rockGeo = (function () {
+    const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, r = rng(9);
+    const seen = {};
+    for (let k = 0; k < p.count; k++) {            // Ecken zufällig verschieben, gleiche Punkte gleich weit
+      const key = p.getX(k).toFixed(3) + ',' + p.getY(k).toFixed(3) + ',' + p.getZ(k).toFixed(3);
+      if (seen[key] === undefined) seen[key] = 0.78 + r() * 0.36;
+      const f = seen[key];
+      p.setXYZ(k, p.getX(k) * f, p.getY(k) * f, p.getZ(k) * f);
+    }
+    g.computeVertexNormals();
+    return g;
+  })();
+  function buildRocks() {
+    smallRocks = []; boulders = [];
+    const N = track.N, hw = track.width / 2;
+    if (!track.rock || !track.rock.some(function (v) { return v; })) return;
+    ribbon(hw + 0.2, -hw - 0.2, 0.043, gravelMat, function (i) { return track.rock[i] === 1; });
+    const r = rng(5150), idx = [];
+    for (let i = 0; i < N; i++) if (track.rock[i]) idx.push(i);
+    const at = function (i, off) { return { x: track.px[i] - track.ty[i] * off, y: track.py[i] + track.tx[i] * off }; };
+    // Felsbrocken: abwechselnd an den Rand und in die Mitte, so dass immer ein Weg frei bleibt (Slalom).
+    // Zurzeit keine (BOULDERS = 0): Der Benutzer wollte, dass man über alle Steine fahren kann.
+    for (let j = 0; j < BOULDERS; j++) {
+      const i = idx[Math.min(idx.length - 1, Math.floor(idx.length * (j + 0.5) / BOULDERS))];
+      const side = j % 2 ? 1 : -1, mid = j % 3 === 1;
+      const off = mid ? (r() - 0.5) * 4 : side * (5 + r() * 4);
+      const p = at(i, off), rad = 0.9 + r() * 0.8;
+      boulders.push({ x: p.x, y: p.y, r: rad, h: rad * (0.9 + r() * 0.5) });
+    }
+    // Steine in allen Grössen, alle überfahrbar: viele Kiesel, weniger mittlere, einzelne grosse (bis 45 cm Radius,
+    // 30 cm hoch). Verteilung mit r()^2.4: die meisten klein.
+    let tries = 0;
+    while (smallRocks.length < ROCK_COUNT && tries++ < ROCK_COUNT * 6) {
+      const i = idx[Math.floor(r() * idx.length)], off = (r() * 2 - 1) * (hw - 0.6), p = at(i, off + 0);
+      const rad = 0.05 + Math.pow(r(), 2.4) * 0.4;
+      if (boulders.some(function (b) { return Math.hypot(b.x - p.x, b.y - p.y) < b.r + rad + 0.6; })) continue;
+      smallRocks.push({ x: p.x + (r() - 0.5) * 1.5 * track.tx[i], y: p.y + (r() - 0.5) * 1.5 * track.ty[i], r: rad, h: rad * (0.4 + r() * 0.3) });
+    }
+    rockBox.x0 = Infinity; rockBox.x1 = -Infinity; rockBox.y0 = Infinity; rockBox.y1 = -Infinity;
+    smallRocks.concat(boulders).forEach(function (s) {
+      rockBox.x0 = Math.min(rockBox.x0, s.x - 4); rockBox.x1 = Math.max(rockBox.x1, s.x + 4);
+      rockBox.y0 = Math.min(rockBox.y0, s.y - 4); rockBox.y1 = Math.max(rockBox.y1, s.y + 4);
+    });
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
+    [[smallRocks, 0.62], [boulders, 0.72]].forEach(function (set) {
+      if (!set[0].length) return;
+      const list = set[0], mesh = new THREE.InstancedMesh(rockGeo, rockMat, list.length);
+      list.forEach(function (s, k) {
+        const sy = s.h / set[1];                     // Mitte unter dem Boden, Spitze auf Höhe h
+        e.set((r() - 0.5) * 0.4, r() * 6.28, (r() - 0.5) * 0.4); q.setFromEuler(e);
+        m.compose(new THREE.Vector3(s.x, s.h - sy, -s.y), q, new THREE.Vector3(s.r, sy, s.r * (0.8 + r() * 0.3)));
+        mesh.setMatrixAt(k, m);
+        mesh.setColorAt(k, col.setHSL(0.08 + r() * 0.04, 0.06 + r() * 0.08, 0.36 + r() * 0.18));
+      });
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      world.add(mesh);
+    });
+  }
+  /* Höhe der kleinen Steine unter dem Punkt (x, y): Kuppe, in der Mitte h */
+  function rockLift(x, y) {
+    if (x < rockBox.x0 || x > rockBox.x1 || y < rockBox.y0 || y > rockBox.y1) return 0;
+    let h = 0;
+    for (let k = 0; k < smallRocks.length; k++) {
+      const s = smallRocks[k], dx = x - s.x, dy = y - s.y, d2 = dx * dx + dy * dy, rr = s.r + 0.12;   // Reifen ist breit
+      if (d2 < rr * rr) h = Math.max(h, s.h * (1 - d2 / (rr * rr)));
+    }
+    return h;
+  }
+  /* Felsbrocken: das Auto als Rechteck 4.3 × 2 m gegen Kreise, abprallen wie an der Leitplanke */
+  function collideRocks() {
+    if (!boulders.length || car.air || car.loop) return;
+    if (car.x < rockBox.x0 || car.x > rockBox.x1 || car.y < rockBox.y0 || car.y > rockBox.y1) return;
+    const arcade = ui.mode === 'arcade';
+    for (let k = 0; k < boulders.length; k++) {
+      const b = boulders[k], dx = b.x - car.x, dy = b.y - car.y;
+      if (dx * dx + dy * dy > (b.r + 2.5) * (b.r + 2.5)) continue;
+      const cos = Math.cos(car.psi), sin = Math.sin(car.psi);
+      const lx = dx * cos + dy * sin, ly = -dx * sin + dy * cos;
+      const cx = clamp(lx, -2.15, 2.15), cy = clamp(ly, -1.0, 1.0);
+      let nlx = lx - cx, nly = ly - cy, d = Math.hypot(nlx, nly);
+      if (d >= b.r) continue;
+      let pen;
+      if (d < 1e-4) {                               // Mitte im Auto: kürzester Weg hinaus
+        const px = 2.15 - Math.abs(lx), py = 1.0 - Math.abs(ly);
+        if (px < py) { nlx = Math.sign(lx) || 1; nly = 0; pen = px + b.r; } else { nlx = 0; nly = Math.sign(ly) || 1; pen = py + b.r; }
+      } else { nlx /= d; nly /= d; pen = b.r - d; }
+      const nx = nlx * cos - nly * sin, ny = nlx * sin + nly * cos;   // vom Auto zum Brocken
+      car.x -= nx * pen; car.y -= ny * pen;
+      const ccx = cx * cos - cy * sin, ccy = cx * sin + cy * cos;      // Berührpunkt relativ zur Mitte
+      car.psi += clamp((ccy * nx - ccx * ny) * pen / (ccx * ccx + ccy * ccy + 1) * 0.8, -0.05, 0.05);
+      let vx = arcade ? Math.cos(car.theta) * car.s : car.vx, vy = arcade ? Math.sin(car.theta) * car.s : car.vy;
+      const vn = vx * nx + vy * ny;
+      if (vn <= 0) continue;
+      vx -= 1.35 * vn * nx; vy -= 1.35 * vn * ny;  // prallt etwas mehr ab als an der Leitplanke
+      const sp0 = Math.hypot(vx, vy), f = sp0 > 0.01 ? Math.max(0, 1 - 0.3 * vn / sp0) : 1;
+      vx *= f; vy *= f;
+      car.vx = vx; car.vy = vy;
+      if (arcade) {
+        const sp = Math.hypot(vx, vy), fwd = vx * cos + vy * sin >= 0;
+        car.s = fwd ? sp : -sp;
+        if (sp > 0.2) car.theta = fwd ? Math.atan2(vy, vx) : Math.atan2(-vy, -vx);
+      } else car.r *= 0.9;
+      if (vn > wallHit) wallHit = vn;
+      DS.Audio.rock(clamp(vn / 10, 0.3, 1)); DS.Audio.hit(vn * 0.6);
+      const hx = car.x + ccx, hy = car.y + ccy;
+      for (let n = Math.min(12, Math.round(vn * 2)); n > 0; n--) smoke.emit(hx, hy, vx * 0.3, vy * 0.3, S_DUST, car.z);
+      for (let n = Math.min(10, Math.round(vn)); n > 0; n--) spray.emitV(hx, hy, car.z + 0.4, (Math.random() - 0.5) * 6 - nx * 3,
+        (Math.random() - 0.5) * 6 - ny * 3, 2 + Math.random() * 4, C_CHIP, 0.05 + Math.random() * 0.05);
+    }
+  }
+
+  // ------------------------------------------------------------------ Furt: tiefes Wasser mit Spiegelung
+  /* Wasserfläche auf track.fordLevel über allen Abschnitten mit track.ford. Eigener Shader: Wellen aus sechs
+   * Wellenzügen, echte Spiegelung (die Szene wird von einer gespiegelten Kamera in waterRT gerendert, nur oben über
+   * dem Wasser), Fresnel, Sonnenglitzern, Schaum am Ufer (Attribut depth = Wassertiefe), Farbe je nach Tiefe. */
+  const waterRT = new THREE.WebGLRenderTarget(256, 256);
+  const mirrorCam = new THREE.PerspectiveCamera();
+  const waterU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+    tRefl: { value: null }, uTexMat: { value: new THREE.Matrix4() }, uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color(0xffd6a0) },
+    uDeep: { value: new THREE.Color(0x0c3138) }, uShallow: { value: new THREE.Color(0x3d8a83) }
+  }]);
+  waterU.tRefl.value = waterRT.texture;
+  waterU.uSunDir.value.copy(SUN_DIR);
+  const waterMat = new THREE.ShaderMaterial({
+    uniforms: waterU, transparent: true, fog: true,
+    vertexShader: ['uniform mat4 uTexMat;', 'attribute float depth;', 'varying vec4 vMir;', 'varying vec3 vW;', 'varying float vDepth;', '#include <fog_pars_vertex>', 'void main() {', '  vec4 w = modelMatrix * vec4(position, 1.0);', '  vW = w.xyz; vDepth = depth; vMir = uTexMat * w;', '  vec4 mvPosition = viewMatrix * w;', '  gl_Position = projectionMatrix * mvPosition;', '  #include <fog_vertex>', '}'].join('\n'),
+    fragmentShader: ['uniform sampler2D tRefl;', 'uniform float uTime;', 'uniform vec3 uSunDir, uSunCol, uDeep, uShallow;', 'varying vec4 vMir;', 'varying vec3 vW;', 'varying float vDepth;', '#include <fog_pars_fragment>', 'void main() {', '  vec2 p = vW.xz, g = vec2(0.0);', '  // Wellen: fünf Wellenzüge in verschiedenen Richtungen, Steigung analytisch', '  #define WAVE(dx, dz, f, a, s) { vec2 d = normalize(vec2(dx, dz)); g += d * (a * f * cos(dot(d, p) * f + uTime * s)); }', '  WAVE(1.0, 0.3, 1.6, 0.022, 1.5)', '  WAVE(-0.4, 1.0, 2.7, 0.013, 2.0)', '  WAVE(0.7, -0.8, 5.1, 0.007, 2.8)', '  WAVE(-1.0, -0.2, 8.9, 0.0035, 3.6)', '  WAVE(0.25, 1.0, 14.3, 0.0018, 4.7)', '  WAVE(-0.6, 0.6, 23.0, 0.0009, 6.1)', '  vec3 n = normalize(vec3(-g.x, 1.0, -g.y));', '  vec3 V = normalize(cameraPosition - vW);', '  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);', '  vec4 mc = vMir;', '  mc.xy += n.xz * mc.w * 0.045;                    // Spiegelbild von den Wellen verzerrt', '  vec3 refl = texture2DProj(tRefl, mc).rgb;', '  float dF = clamp(vDepth / 0.36, 0.0, 1.0);', '  vec3 body = mix(uShallow, uDeep, dF);', '  vec3 col = mix(body, refl, clamp(fres + 0.22, 0.0, 1.0));', '  vec3 R = reflect(-V, n);', '  float s = max(dot(R, uSunDir), 0.0);', '  col += uSunCol * (pow(s, 900.0) * 9.0 + pow(s, 90.0) * 0.6 + pow(s, 12.0) * 0.08);   // Sonnenglitzern', '  float foam = smoothstep(0.07, 0.0, vDepth) * (0.55 + 0.45 * sin(vW.x * 6.0 + uTime * 1.9) * sin(vW.z * 5.0 - uTime * 1.4));', '  col = mix(col, vec3(0.93, 0.95, 0.96), clamp(foam, 0.0, 1.0) * 0.75);', '  float alpha = clamp(mix(0.62, 0.98, fres) + dF * 0.2 + foam * 0.5, 0.0, 1.0);', '  gl_FragColor = vec4(col, alpha);', '  #include <tonemapping_fragment>', '  #include <colorspace_fragment>', '  #include <fog_fragment>', '}'].join('\n')
+  });
+  let fordMesh = null;
+  const fordC = new THREE.Vector3();
+  function buildFord() {
+    fordMesh = null;
+    if (!track.ford || !track.ford.some(function (v) { return v; })) return;
+    const N = track.N, hw = track.width / 2 + 0.6, W = track.fordLevel, S = 10, pos = [], dep = [];
+    let n = 0;
+    fordC.set(0, W, 0);
+    const vtx = function (i, end, off) {
+      const k = (i + end) % N, x = track.px[k] - track.ty[k] * off, y = track.py[k] + track.tx[k] * off;
+      pos.push(x, W, -y); dep.push(Math.max(0, W - track.hAt(i, end, off)));
+    };
+    for (let i = 0; i < N; i++) {
+      if (!track.ford[i]) continue;
+      fordC.x += track.px[i]; fordC.z -= track.py[i]; n++;
+      for (let s = 0; s < S; s++) {
+        const oL = hw - 2 * hw * s / S, oR = hw - 2 * hw * (s + 1) / S;
+        vtx(i, 0, oR); vtx(i, 1, oR); vtx(i, 1, oL);
+        vtx(i, 0, oR); vtx(i, 1, oL); vtx(i, 0, oL);
+      }
+    }
+    fordC.x /= n; fordC.z /= n;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('depth', new THREE.Float32BufferAttribute(dep, 1));
+    fordMesh = new THREE.Mesh(geo, waterMat);
+    fordMesh.renderOrder = 3;
+    world.add(fordMesh);
+  }
+  const reflPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+  const rV = new THREE.Vector3(), rT = new THREE.Vector3(), rU = new THREE.Vector3();
+  /* Spiegelbild für das Wasser rendern, nur wenn die Furt in der Nähe ist */
+  function renderWater(dt) {
+    if (!fordMesh) return;
+    waterU.uTime.value += dt;
+    if (camera.position.distanceTo(fordC) > 450) return;
+    const W = track.fordLevel;
+    camera.updateMatrixWorld();
+    mirrorCam.copy(camera);
+    rV.copy(camera.position); rV.y = 2 * W - rV.y;
+    camera.getWorldDirection(rT).add(camera.position); rT.y = 2 * W - rT.y;
+    rU.copy(camera.up); rU.y = -rU.y;
+    mirrorCam.position.copy(rV); mirrorCam.up.copy(rU); mirrorCam.lookAt(rT);
+    mirrorCam.updateMatrixWorld();
+    mirrorCam.projectionMatrix.copy(camera.projectionMatrix);
+    mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    waterU.uTexMat.value.copy(BIAS).multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
+    reflPlane.constant = -W;
+    const bg = scene.background;
+    scene.background = ui.cam === 'chase' ? SKY : SKY_TOP;     // von oben spiegelt sich der Himmel über dem Auto
+    fordMesh.visible = false;
+    skyDome.position.copy(mirrorCam.position);
+    renderer.shadowMap.autoUpdate = false;
+    renderer.clippingPlanes = [reflPlane];
+    renderer.setRenderTarget(waterRT);
+    renderer.clear();
+    renderer.render(scene, mirrorCam);
+    renderer.setRenderTarget(null);
+    renderer.clippingPlanes = [];
+    renderer.shadowMap.autoUpdate = true;
+    fordMesh.visible = true;
+    scene.background = bg;
+    skyDome.position.copy(camera.position);
+  }
+
+  // ------------------------------------------------------------------ Sumpf (track.dirt, nur Rundkurs)
+  /* Schlamm deckt die ganze Fahrbahn samt Randlinien. An den Enden unregelmässige Flecken, damit keine gerade Kante
+   * entsteht. Schlammlöcher mit brauner Brühe legt buildPuddles() dazu (p.mud). */
+  const mudMat = new THREE.MeshLambertMaterial({ map: noiseTexture('#4e3c29', 0.28, 256, 60, 13) });
+  function buildMud() {
+    const N = track.N, hw = track.width / 2;
+    if (!track.dirt.some(function (v) { return v; })) return;
+    ribbon(hw + 0.2, -hw - 0.2, 0.043, mudMat, function (i) { return track.dirt[i] === 1; });
+    const r = rng(77), pos = [], idx = [];
+    for (let i = 0; i < N; i++) {
+      if (track.dirt[i] === track.dirt[(i - 1 + N) % N]) continue;      // Anfang oder Ende des Sumpfs
+      for (let k = 0; k < 7; k++) {
+        const off = -hw + 1.5 + (2 * hw - 3) * (k + r() * 0.6) / 7, len = 2 + r() * 4.5, wid = 1.6 + r() * 2;
+        const along = (r() - 0.5) * 3;
+        const cx = track.px[i] + track.tx[i] * along - track.ty[i] * off, cy = track.py[i] + track.ty[i] * along + track.tx[i] * off;
+        const b = pos.length / 3, M = 20;
+        pos.push(cx, 0.041, -cy);
+        const ph = r() * 6.28;
+        for (let m = 0; m < M; m++) {
+          const a = m / M * Math.PI * 2, f = 1 + 0.18 * Math.sin(3 * a + ph) + 0.1 * Math.sin(5 * a + ph * 2);
+          const ax = Math.cos(a) * len * f, ay = Math.sin(a) * wid * f;
+          pos.push(cx + track.tx[i] * ax - track.ty[i] * ay, 0.041, -(cy + track.ty[i] * ax + track.tx[i] * ay));
+          idx.push(b, b + 1 + m, b + 1 + (m + 1) % M);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const uv = []; for (let k = 0; k < pos.length; k += 3) uv.push(pos[k] / 16, -pos[k + 2] / 16);
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mudMat);
+    mesh.receiveShadow = true;
+    world.add(mesh);
+  }
+
+  // ------------------------------------------------------------------ Wasserpfützen
+  /* Auf jeder Strecke liegen Pfützen, rund eine je 170 m, immer an denselben Stellen (fester Zufall je Strecke).
+   * Nicht auf Rampen, Lücken, Brücken, in der Steilwand, an Kreuzungen und am Start. Fahren die Räder hindurch,
+   * spritzt es (simulate), es platscht (DS.Audio.splash), der Controller vibriert kurz und die Reifen ziehen danach
+   * rund 30 m nasse Spuren. Die Fahrphysik merkt nichts davon. Schalter «Wasserpfützen» im Panel. */
+  let puddles = [];
+  const puddleGroup = new THREE.Group();
+  const puddleMats = {
+    water: new THREE.MeshStandardMaterial({ color: 0x2c3f4d, roughness: 0.04, metalness: 0.15, transparent: true,
+      opacity: 0.9, depthWrite: false, envMapIntensity: 0.95 }),
+    wet: new THREE.MeshLambertMaterial({ color: 0x2b2f34, transparent: true, opacity: 0.5, depthWrite: false }),
+    mudWater: new THREE.MeshStandardMaterial({ color: 0x4a3a28, roughness: 0.06, metalness: 0.1, transparent: true,
+      opacity: 0.9, depthWrite: false, envMapIntensity: 1.0 }),           // braunes, aber spiegelndes Wasser
+    mudWet: new THREE.MeshLambertMaterial({ color: 0x2a1e13, transparent: true, opacity: 0.6, depthWrite: false })
+  };
+  function puddleShape(p, a) {                    // Umriss: Ellipse mit welligem Rand, Faktor in Richtung a
+    return 1 + p.k1 * Math.sin(2 * a + p.a1) + p.k2 * Math.sin(3 * a + p.a2) + p.k3 * Math.sin(5 * a + p.a3);
+  }
+  function buildPuddles() {
+    puddles = [];
+    world.add(puddleGroup);
+    puddleGroup.clear();
+    puddleGroup.visible = ui.puddles;
+    const N = track.N, hw = track.width / 2, r = rng(4021 + ui.track * 977);
+    const banned = new Uint8Array(N);
+    const ban = function (i0, i1) { for (let k = i0; k <= i1; k++) banned[((k % N) + N) % N] = 1; };
+    track.jumps.forEach(function (j) { ban(j.start - 25, j.start + ((j.end - j.start + N) % N) + 15); });
+    for (let i = 0; i < N; i++) {
+      if (track.gap[i] || track.span[i] || track.bank[i] || track.loopAt[i] || track.dirt[i]) ban(i - 10, i + 10);
+      if (track.ford[i]) ban(i - 30, i + 30);
+      if (track.rock[i]) ban(i - 10, i + 10);
+      if (track.crossings.some(function (c) { return Math.hypot(track.px[i] - c.x, track.py[i] - c.y) < c.radius + 15; })) banned[i] = 1;
+    }
+    ban(-20, 30);                                   // Start und Ziel frei lassen
+    const s = { h: 0, gap: false, gl: 0, b: 0, lx: 0, ly: 0, seg: 0, lat: 0 };   // surf ist hier noch nicht angelegt
+    const count = Math.max(4, Math.round(track.length / 170));
+    // Im Sumpf keine Pfützen (Wunsch des Benutzers). Der Code für Pfützen mit braunem Wasser (p.mud) bleibt:
+    // MUD_PUDDLES > 0 legt so viele in den Sumpf.
+    const mudIdx = [];
+    for (let i = 0; i < N; i++) if (track.dirt[i]) mudIdx.push(i);
+    const want = [];
+    const MUD_PUDDLES = 0;
+    if (mudIdx.length > 40) for (let k = 0; k < MUD_PUDDLES; k++) want.push({ i: mudIdx[Math.floor(mudIdx.length * (k + 0.5) / MUD_PUDDLES)], mud: true });
+    for (let k = 0; k < count + want.length; k++) {
+      const pre = k < want.length ? want[k] : null;
+      let i = pre ? pre.i : Math.floor(N * (k - want.length + 0.3 + r() * 0.4) / count), tries = 0;
+      if (pre) {
+        addPuddle(i, true);
+        continue;
+      }
+      const free = function (c) { for (let d = -6; d <= 6; d++) if (banned[((c + d) % N + N) % N]) return false; return true; };
+      while (!free(i) && tries++ < 80) i = (i + 3) % N;
+      if (!free(i)) continue;
+      if (track.hasHeight) {
+        track.surface(track.px[i], track.py[i], s);
+        if (Math.abs(s.hs || 0) > 0.06) continue;   // nicht auf steilen Stücken
+      }
+      addPuddle(i, false);
+    }
+    function addPuddle(i, isMud) {
+      const rx = isMud ? 3 + r() * 2.2 : 2.6 + r() * 3.6, ry = isMud ? 2 + r() * 1.6 : 1.8 + r() * 2.4;
+      const off = (r() * 2 - 1) * Math.max(0, hw - ry * 1.3 - 1.0);
+      const p = {
+        cx: track.px[i] - track.ty[i] * off, cy: track.py[i] + track.tx[i] * off, ux: track.tx[i], uy: track.ty[i],
+        rx: rx, ry: ry, h: 0, mud: isMud, k1: 0.06 + r() * 0.1, a1: r() * 6.28, k2: 0.04 + r() * 0.08, a2: r() * 6.28,
+        k3: 0.02 + r() * 0.04, a3: r() * 6.28
+      };
+      p.R = Math.max(rx, ry) * 1.35 + 0.5;
+      if (track.hasHeight) { track.surface(p.cx, p.cy, s); p.h = s.h; }
+      puddles.push(p);
+      [['wet', 1.22, 0.040], ['water', 1, 0.047]].forEach(function (lay) {
+        const M = 56, pos = [p.cx, p.h + lay[2], -p.cy], idx = [];
+        for (let m = 0; m < M; m++) {
+          const a = m / M * Math.PI * 2, f = puddleShape(p, a) * lay[1];
+          const ax = Math.cos(a) * rx * f, ay = Math.sin(a) * ry * f;
+          const x = p.cx + p.ux * ax - p.uy * ay, y = p.cy + p.uy * ax + p.ux * ay;
+          let h = p.h;
+          if (track.hasHeight) { track.surface(x, y, s, p.h); h = s.h; }
+          pos.push(x, h + lay[2], -y);
+          idx.push(0, 1 + m, 1 + (m + 1) % M);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, puddleMats[isMud ? (lay[0] === 'water' ? 'mudWater' : 'mudWet') : lay[0]]);
+        mesh.receiveShadow = true;
+        mesh.renderOrder = lay[0] === 'water' ? 2 : 1;
+        puddleGroup.add(mesh);
+      });
+    }
+  }
+  /* Pfütze unter dem Punkt (x, y) auf Höhe z, sonst null */
+  function puddleAt(x, y, z) {
+    for (let k = 0; k < puddles.length; k++) {
+      const p = puddles[k], dx = x - p.cx, dy = y - p.cy;
+      if (dx * dx + dy * dy > p.R * p.R || Math.abs(z - p.h) > 1) continue;
+      const u = (dx * p.ux + dy * p.uy) / p.rx, v = (-dx * p.uy + dy * p.ux) / p.ry;
+      if (Math.hypot(u, v) <= puddleShape(p, Math.atan2(v, u))) return p;
+    }
+    return null;
   }
   buildWorld();
 
@@ -544,14 +1089,42 @@
         parent.remove(o);
       }
     };
-    view.set = function (i) {
+    view.set = function () {
       drop(body); wheels.forEach(drop);
-      const made = DS.Cars.build(i);
+      const made = DS.Cars.build();
       body.add(made.body);
-      view.spin = wheels.map(function (p) { const w = made.wheel(); p.add(w); return w; });
-      view.tail = made.tail; view.r = made.wheelR;
+      view.spin = wheels.map(function (p, k) {
+        const side = k % 2 ? 1 : -1;                     // rechts +1, links −1
+        if (made.hub) p.add(made.hub(side));
+        const w = made.wheel(side); p.add(w); return w;
+      });
+      view.tail = made.tail; view.r = made.wheelR; view.made = made;
+      if (made.ready) made.ready.then(function () { if (view.made === made) view.r = made.wheelR; });
     };
-    view.set(ui.carModel);
+    view.set();
+    // Scheinwerfer: zwei Lichtkegel vorn auf die Strasse, dazu ein Leuchten an den Lampen. Hängen am Auto (group),
+    // nicht an der Karosserie, die beim Autowechsel geleert wird.
+    const glowTex = (function () {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,250,235,1)'); gr.addColorStop(0.25, 'rgba(255,236,200,0.55)'); gr.addColorStop(1, 'rgba(255,220,170,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(c);
+    })();
+    view.lights = [];
+    [1, -1].forEach(function (s) {
+      const L = new THREE.SpotLight(0xfff0d2, 190, 80, 0.36, 0.55, 2);
+      L.position.set(2.0, 0.68, 0.62 * s);
+      L.target.position.set(17, -0.4, 1.9 * s);
+      group.add(L); group.add(L.target);
+      // Leuchten: Fläche, die nach vorn schaut, von hinten und von oben unsichtbar
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ map: glowTex,
+        blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+      glow.rotation.y = Math.PI / 2;
+      glow.position.set(2.2, 0.68, 0.62 * s);
+      group.add(glow);
+      view.lights.push(L, glow);
+    });
     return view;
   })();
 
@@ -610,7 +1183,7 @@
     mesh.frustumCulled = false;
     const parts = [], m = new THREE.Matrix4(), col = new THREE.Color();
     for (let i = 0; i < SM_MAX; i++) {
-      parts.push({ life: 1, max: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0, size: 0 });
+      parts.push({ life: 1, max: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, floor: 0, size: 0 });
       mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
       mesh.setColorAt(i, col.setRGB(1, 1, 1));
     }
@@ -628,6 +1201,16 @@
         mesh.instanceColor.needsUpdate = true;
         next = (next + 1) % SM_MAX;
       },
+      /* Tropfen mit eigener Geschwindigkeit (vz nach oben), fällt mit cfg.gravity und verschwindet am Boden */
+      emitV: function (x, y, z, vx, vy, vz, c, size) {
+        const p = parts[next];
+        p.life = 0; p.max = cfg.life * (0.7 + r() * 0.6); p.size = size * (0.6 + r() * 0.8);
+        p.x = x; p.z = -y; p.y = z; p.floor = z - 0.05;
+        p.vx = vx; p.vz = -vy; p.vy = vz;
+        mesh.setColorAt(next, col.setRGB(c[0], c[1], c[2]));
+        mesh.instanceColor.needsUpdate = true;
+        next = (next + 1) % SM_MAX;
+      },
       update: function (dt) {
         for (let i = 0; i < SM_MAX; i++) {
           const p = parts[i];
@@ -635,9 +1218,13 @@
           p.life += dt;
           const t = p.life / p.max;
           if (t >= 1) { mesh.setMatrixAt(i, m.makeScale(0, 0, 0)); continue; }
-          p.x += p.vx * dt; p.z += p.vz * dt; p.y += cfg.rise * dt;
+          p.x += p.vx * dt; p.z += p.vz * dt;
+          if (cfg.gravity) {
+            p.vy -= cfg.gravity * dt; p.y += p.vy * dt;
+            if (p.y < p.floor) { p.life = p.max; mesh.setMatrixAt(i, m.makeScale(0, 0, 0)); continue; }
+          } else p.y += cfg.rise * dt;
           const s = p.size * sizeMul * (0.5 + cfg.grow * t) * (t > 0.6 ? (1 - t) / 0.4 : 1);
-          m.makeScale(s, s, s); m.setPosition(p.x, p.y, p.z);
+          m.makeScale(s, s * (cfg.flat || 1), s); m.setPosition(p.x, p.y, p.z);
           mesh.setMatrixAt(i, m);
         }
         mesh.instanceMatrix.needsUpdate = true;
@@ -645,9 +1232,72 @@
       clear: function () { parts.forEach(function (p) { p.life = p.max; }); for (let i = 0; i < SM_MAX; i++) mesh.setMatrixAt(i, m.makeScale(0, 0, 0)); }
     };
   }
-  const splash = makeParticles(70, 0.55, { seg: 8, life: 0.55, size: 0.32, grow: 1.6, rise: 5, spread: 7 });
+  const splash = makeParticles(140, 0.55, { seg: 8, life: 0.55, size: 0.32, grow: 1.6, rise: 5, spread: 7 });
   const smoke = makeParticles(260, 0.14, { seg: 14, life: 0.7, size: 0.5, grow: 2.2, rise: 1.6, spread: 1.5 });
   const sparks = makeParticles(200, 0.9, { seg: 6, life: 0.22, size: 0.13, grow: 0.4, rise: 3, spread: 5 });
+  const foam = makeParticles(200, 0.42, { seg: 10, life: 1.6, size: 0.16, grow: 2.2, rise: 0, spread: 1.0, flat: 0.12 });
+
+  /* Wassertropfen und Gischt als Punktwolken: sehr viele, sehr kleine Tropfen (1–3 cm) mit Schwerkraft und
+   * Luftwiderstand, dazu zarte, durchsichtige Gischtwolken. Grösse in Metern, auf dem Bildschirm perspektivisch. */
+  function makeDrops(MAX, cfg) {
+    const pos = new Float32Array(MAX * 3), size = new Float32Array(MAX), alpha = new Float32Array(MAX);
+    const vel = new Float32Array(MAX * 3), life = new Float32Array(MAX).fill(1), maxL = new Float32Array(MAX).fill(1);
+    const s0 = new Float32Array(MAX), a0 = new Float32Array(MAX), floor = new Float32Array(MAX);
+    const geo = new THREE.BufferGeometry();
+    const aPos = new THREE.BufferAttribute(pos, 3), aSize = new THREE.BufferAttribute(size, 1), aAl = new THREE.BufferAttribute(alpha, 1);
+    aPos.setUsage(THREE.DynamicDrawUsage); aSize.setUsage(THREE.DynamicDrawUsage); aAl.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', aPos); geo.setAttribute('aSize', aSize); geo.setAttribute('aAlpha', aAl);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uScale: { value: 500 }, uMax: { value: cfg.maxPx || 10 }, uColor: { value: new THREE.Color(cfg.color) },
+        uSoft: { value: cfg.soft ? 1 : 0 } },
+      vertexShader: ['attribute float aSize;', 'attribute float aAlpha;', 'uniform float uScale;', 'uniform float uMax;', 'varying float vA;', 'void main() {', '  vec4 mv = modelViewMatrix * vec4(position, 1.0);', '  float dist = -mv.z, px = aSize * uScale / max(dist, 0.1);', '  vA = aAlpha * clamp(px / 2.0, 0.0, 1.0) * smoothstep(1.5, 4.5, dist);   // klein: blasser, vor der Kamera: weg', '  gl_PointSize = clamp(px, 2.0, uMax);', '  gl_Position = projectionMatrix * mv;', '}'].join('\n'),
+      fragmentShader: ['uniform vec3 uColor;', 'uniform float uSoft;', 'varying float vA;', 'void main() {', '  vec2 c = gl_PointCoord - 0.5;', '  float d = length(c);', '  if (d > 0.5) discard;', '  float a = vA * (uSoft > 0.5 ? pow(1.0 - d * 2.0, 1.6) : smoothstep(0.5, 0.3, d));', '  vec3 col = uColor + (uSoft > 0.5 ? vec3(0.0) : vec3(0.25) * smoothstep(0.25, 0.0, length(c + vec2(0.12, -0.12))));', '  gl_FragColor = vec4(col, a);', '  #include <colorspace_fragment>', '}'].join('\n'),
+      transparent: true, depthWrite: false
+    });
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.renderOrder = 5;
+    scene.add(pts);
+    let next = 0, live = 0;
+    return {
+      mat: mat,
+      emit: function (x, y, z, vx, vy, vz, sz, lf, al) {
+        const i = next, j = i * 3;
+        next = (next + 1) % MAX;
+        pos[j] = x; pos[j + 1] = z; pos[j + 2] = -y;
+        vel[j] = vx; vel[j + 1] = vz; vel[j + 2] = -vy;
+        life[i] = 0; maxL[i] = lf; s0[i] = sz; a0[i] = al; floor[i] = z - 0.04;
+        live = MAX;
+      },
+      update: function (dt) {
+        if (!live) return;
+        const g = cfg.gravity * dt, dr = Math.exp(-cfg.drag * dt);
+        let any = 0;
+        for (let i = 0; i < MAX; i++) {
+          if (life[i] >= maxL[i]) { if (alpha[i] !== 0) { alpha[i] = 0; size[i] = 0; } continue; }
+          life[i] += dt;
+          const t = life[i] / maxL[i], j = i * 3;
+          vel[j + 1] -= g;
+          vel[j] *= dr; vel[j + 1] *= dr; vel[j + 2] *= dr;
+          pos[j] += vel[j] * dt; pos[j + 1] += vel[j + 1] * dt; pos[j + 2] += vel[j + 2] * dt;
+          if (t >= 1 || pos[j + 1] < floor[i]) { life[i] = maxL[i]; alpha[i] = 0; size[i] = 0; continue; }
+          any++;
+          size[i] = s0[i] * (1 + cfg.grow * t);
+          alpha[i] = a0[i] * Math.min(1, t * 12) * (cfg.soft ? (1 - t) * (1 - t) : 1 - t * t);
+        }
+        aPos.needsUpdate = true; aSize.needsUpdate = true; aAl.needsUpdate = true;
+        if (!any) live = 0;
+      },
+      clear: function () { life.fill(1); maxL.fill(1); alpha.fill(0); size.fill(0); aAl.needsUpdate = true; aSize.needsUpdate = true; live = 0; }
+    };
+  }
+  // Schlamm: feine nasse Spritzer, schwere Brocken, brauner Dunst (siehe mudThrow)
+  const mudDrops = makeDrops(50000, { color: 0x7a5d3e, gravity: 9.81, drag: 0.8, grow: 0, soft: false, maxPx: 10 });
+  const mudClumps = makeDrops(9000, { color: 0x5a4229, gravity: 9.81, drag: 0.2, grow: 0, soft: false, maxPx: 26 });
+  const mudMist = makeDrops(900, { color: 0x6a5640, gravity: 0.3, drag: 2.0, grow: 2.8, soft: true, maxPx: 500 });
+  const drops = makeDrops(60000, { color: 0xdbe8f2, gravity: 9.81, drag: 0.95, grow: 0, soft: false, maxPx: 8 });
+  const mist = makeDrops(2500, { color: 0xf3f6f9, gravity: 0.4, drag: 2.0, grow: 3.0, soft: true, maxPx: 500 });
+  const spray = makeParticles(2000, 0.72, { seg: 5, life: 0.95, size: 0.07, grow: 0.9, rise: 0, spread: 0, gravity: 14 });
 
   // ------------------------------------------------------------------ Kamera
   const cam = { x: 0, y: 0, z: 0, h: 0, ppm: 10, yaw: 0, pull: 0, snap: true };
@@ -660,6 +1310,8 @@
   function resize() {
     stageW = Math.max(1, stage.clientWidth); stageH = Math.max(1, stage.clientHeight);
     renderer.setSize(stageW, stageH, false);
+    const pr = renderer.getPixelRatio();
+    waterRT.setSize(Math.max(64, Math.round(stageW * pr * 0.5)), Math.max(64, Math.round(stageH * pr * 0.5)));
     camera.aspect = stageW / stageH;
     cam.snap = true;
   }
@@ -676,8 +1328,8 @@
   }
 
   /* Kamera von hinten (3rd Person): sitzt hinter und über dem Auto und schaut nach vorn */
-  const SKY = new THREE.Color(0xa7c8ea), GRASS_BG = new THREE.Color(0x47763a);
-  const chaseFog = new THREE.Fog(0xa7c8ea, 140, 1100);
+  const SKY = SKY_HORIZON.clone(), SKY_TOP = new THREE.Color(0x6e93c2), GRASS_BG = new THREE.Color(0x47763a);
+  const chaseFog = new THREE.Fog(0xe9c8a2, 160, 1150);           // Dunst in der Farbe des Abendhorizonts
   const wrapA = function (a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
   function updateChaseCamera(dt) {
@@ -837,7 +1489,10 @@
       if (edge(8)) setTrack(ui.track + 1);
 
       if (ui.rumble && g.vibrationActuator && g.vibrationActuator.playEffect && now - pad.lastRumble > 90) {
-        const s = Math.max(car.slideR, car.slideF * 0.7) * clamp(car.speed / 8, 0, 1);
+        const s = Math.max(Math.max(car.slideR, car.slideF * 0.7) * clamp(car.speed / 8, 0, 1),
+          0.3 * car.mud * clamp(car.speed / 15, 0, 1),     // im Sumpf rüttelt es leicht
+          0.4 * car.ford * clamp(car.speed / 10, 0, 1),    // im tiefen Wasser stärker
+          0.22 * car.gravel * clamp(car.speed / 12, 0, 1));  // Schotter
         const hit = clamp(wallHit / 8, 0, 1);            // Schlag an der Leitplanke
         if (s > 0.12 || hit > 0.1) {
           pad.lastRumble = now;
@@ -863,7 +1518,7 @@
 
   // ------------------------------------------------------------------ Aktionen
   function placeCar(i) {
-    Object.assign(car, DS.Physics.createCar(), DS.Arcade.createCar(), { z: 0, vz: 0, gz: 0, air: false, squash: 0, airSteer: 0, loop: null, fell: false, offIdx: 0, wide: false, kick: 0 });
+    Object.assign(car, DS.Physics.createCar(), DS.Arcade.createCar(), { z: 0, vz: 0, gz: 0, air: false, squash: 0, airSteer: 0, loop: null, fell: false, offIdx: 0, wide: false, kick: 0, mud: 0, ford: 0, gravel: 0 });
     car.x = track.px[i]; car.y = track.py[i];
     if (track.hasHeight) car.z = track.hAt(i, 0, 0);                       // auch auf der oberen Ebene auf der Fahrbahn
     car.psi = Math.atan2(track.ty[i], track.tx[i]);
@@ -890,7 +1545,8 @@
     ui.track = i;
     track = DS.buildTrack(i, TRACK_WIDTH, 1.5);
     buildWorld(); buildMini();
-    skid.clear(); smoke.clear(); sparks.clear(); splash.clear();
+    skid.clear(); smoke.clear(); sparks.clear(); splash.clear(); spray.clear(); foam.clear(); drops.clear(); mist.clear(); mudDrops.clear();
+    mudClumps.clear(); mudMist.clear();
     lap.best = bests[i] || null; lap.last = null;
     resetCar();
     updateTrackButton(); save();
@@ -927,12 +1583,7 @@
   function fmt(it, v) { return Number(v).toFixed(it.dec) + (it.unit ? '\u2009' + it.unit : ''); }
   function paramChanged() { P = derive(); save(); }
 
-  function setCar(i) {
-    ui.carModel = i >= 0 && i < DS.Cars.list.length ? i : 0;
-    carView.set(ui.carModel);
-    $('carSel').value = ui.carModel;
-    save();
-  }
+  function setCar() { carView.set(); }            // baut das Auto neu (für Prüfungen)
 
   function buildPanel() {
     const host = $('groups');
@@ -996,12 +1647,12 @@
     $('btnSound').addEventListener('click', toggleSound);
     DS.Audio.setVolume(ui.volume / 100);
     DS.Audio.setEnabled(ui.sound);
-    const carSel = $('carSel');
-    DS.Cars.list.forEach(function (c, i) {
-      const o = document.createElement('option'); o.value = i; o.textContent = c.name; carSel.appendChild(o);
+    $('puddles').checked = ui.puddles;
+    $('puddles').addEventListener('change', function () {
+      ui.puddles = $('puddles').checked; puddleGroup.visible = ui.puddles;
+      if (!ui.puddles) { spray.clear(); wetT.fill(0); }
+      save();
     });
-    carSel.value = ui.carModel;
-    carSel.addEventListener('change', function () { setCar(parseInt(carSel.value, 10)); carSel.blur(); });
     $('marks').checked = ui.marks;
     $('marks').addEventListener('change', function () { ui.marks = $('marks').checked; if (!ui.marks) { skid.clear(); smoke.clear(); } save(); });
 
@@ -1094,6 +1745,9 @@
     mark(function (i) { return track.gap[i] === 1; }, '#3d9bff');
     mark(function (i) { return track.loopAt[i] > 0; }, '#ffb400');
     mark(function (i) { return track.span[i] === 1; }, '#565d68');           // Brücke: liegt über der Strasse
+    mark(function (i) { return track.dirt[i] === 1; }, '#6e5233');           // Sumpf
+    mark(function (i) { return track.ford[i] === 1; }, '#3d9bff');           // Furt
+    mark(function (i) { return track.rock[i] === 1; }, '#9a948a');           // Steinfeld
     g.fillStyle = '#fff'; g.fillRect(X(track.px[0]) - dpr, Y(track.py[0]) - 4 * dpr, 2 * dpr, 8 * dpr);
     return { X: X, Y: Y };
   })();
@@ -1157,7 +1811,9 @@
 
   // ------------------------------------------------------------------ Simulation pro Bild
   const near = { dist: 0, idx: 0 };
-  const WX = [0, 0, 0, 0], WY = [0, 0, 0, 0], WZ = [0, 0, 0, 0], WON = [true, true, true, true];
+  const WX = [0, 0, 0, 0], WY = [0, 0, 0, 0], WZ = [0, 0, 0, 0], WON = [true, true, true, true], WMUD = [0, 0, 0, 0];
+  const WFORD = [0, 0, 0, 0];                    // Wassertiefe am Rad in der Furt (m)
+  const WGRAV = [0, 0, 0, 0], WLIFT = [0, 0, 0, 0];   // Rad im Steinfeld, Rad auf einem Stein angehoben (m)
   const C_ASPHALT = [0.04, 0.04, 0.04], C_GRASS = [0.2, 0.14, 0.07];
   const S_ASPHALT = [0.95, 0.95, 0.95], S_GRASS = [0.62, 0.52, 0.36];
   const LEVEL_CSS = ['#8d96a3', '#3d9bff', '#ff9a1f', '#c56bff'];
@@ -1170,10 +1826,12 @@
       for (let i = 0; i < 4; i++) {
         const lx = i < 2 ? P.a : -P.b, ly = i % 2 ? -DS.TRACK_HALF : DS.TRACK_HALF, n = L.n + lx * s + ly * c;
         d.at(L.u + lx * c - ly * s, LW);
-        WX[i] = LW.x + d.lx * n; WY[i] = LW.y + d.ly * n; WZ[i] = LW.z; WON[i] = true;
+        WX[i] = LW.x + d.lx * n; WY[i] = LW.y + d.ly * n; WZ[i] = LW.z; WON[i] = true; WMUD[i] = 0; WFORD[i] = 0;
       }
+      car.mud = 0; car.ford = 0; car.gravel = 0;
       return;
     }
+    let mud = 0, ford = 0, grav = 0;
     const cos = Math.cos(car.psi), sin = Math.sin(car.psi), h = DS.TRACK_HALF;
     for (let i = 0; i < 4; i++) {
       const lx = i < 2 ? P.a : -P.b, ly = i % 2 ? -h : h;
@@ -1182,11 +1840,23 @@
         track.surface(WX[i], WY[i], surfW, car.z);
         WON[i] = Math.abs(surfW.lat) <= track.width / 2;
         WZ[i] = car.air || surfW.gap ? car.z : surfW.h;      // über der Lücke hängt das Rad in der Luft
+        WMUD[i] = WON[i] && track.dirt[surfW.seg] ? 1 : 0;
+        WFORD[i] = WON[i] && !car.air && track.ford[surfW.seg] ? Math.max(0, track.fordLevel - WZ[i]) : 0;
+        WGRAV[i] = WON[i] && track.rock[surfW.seg] ? 1 : 0;
       } else {
         WON[i] = track.nearest(WX[i], WY[i], near).dist <= track.width / 2;
         WZ[i] = 0;
+        WMUD[i] = WON[i] && track.dirt[near.idx] ? 1 : 0;
+        WFORD[i] = 0;
+        WGRAV[i] = WON[i] && track.rock[near.idx] ? 1 : 0;
       }
+      grav += WGRAV[i];
+      mud += WMUD[i];
+      ford += clamp(WFORD[i] / 0.3, 0, 1);
     }
+    car.mud = car.air ? 0 : mud / 4;              // Anteil der Räder im Sumpf, bremst in substep()
+    car.ford = car.air ? 0 : ford / 4;            // wie tief die Räder im Wasser stecken, 0..1
+    car.gravel = car.air ? 0 : grav / 4;          // Anteil der Räder im Steinfeld
   }
 
   // ------------------------------------------------------------------ Höhe: Rampen, Flug, Steilwand
@@ -1511,8 +2181,24 @@
     if (car.air) flyStep(DT);
     else if (ui.mode === 'sim') DS.Physics.step(car, P, input, DT, 1, 1);
     else DS.Arcade.step(car, P, input, DT, 1);
+    if ((car.mud > 0 || car.ford > 0 || car.gravel > 0) && !car.air) mudDrag(DT);
     collideWalls();
+    collideRocks();
     if (track.hasHeight) vertical(DT);
+  }
+
+  /* Sumpf bremst: zusätzlicher Widerstand, mit dem Tempo quadratisch wachsend. Bei Vollgas stellt sich im Arcade-
+   * Standard rund 125 statt 175 km/h ein. Regler «Bremswirkung Sumpf» (params.mudDrag, beide Modi). */
+  function mudDrag(dt) {
+    const k = car.mud * (params.mudDrag === undefined ? 100 : params.mudDrag) / 100;
+    const kw = car.ford * (params.waterDrag === undefined ? 100 : params.waterDrag) / 100;   // tiefes Wasser
+    const kg = car.gravel * (params.rockShake === undefined ? 100 : params.rockShake) / 100;  // Schotter
+    if (k <= 0 && kw <= 0 && kg <= 0) return;
+    const v = Math.hypot(car.vx, car.vy);
+    if (v < 1e-3) return;
+    const f = Math.max(0, v - (k * (1.0 + 0.0045 * v * v) + kw * (1.5 + 0.008 * v * v) + kg * (0.6 + 0.0016 * v * v)) * dt) / v;
+    car.vx *= f; car.vy *= f; car.speed *= f; car.u *= f; car.v *= f;
+    if (ui.mode !== 'sim') car.s *= f;
   }
 
   function simulate(fdt) {
@@ -1560,6 +2246,13 @@
     }
     sparks.update(fdt);
     splash.update(fdt);
+    wetStep(fdt);
+    rockStep(fdt);
+    drops.update(fdt);
+    mudDrops.update(fdt);
+    mudClumps.update(fdt);
+    mudMist.update(fdt);
+    mist.update(fdt);
 
     // Spuren und Rauch
     if (ui.marks) {
@@ -1569,8 +2262,12 @@
         let I = i < 2 ? slF : slR;
         if (!WON[i]) I = Math.max(I, rollDust);
         if (car.air) I = 0;
-        skid.update(i, WX[i], WY[i], WZ[i], car.loop ? 0 : I, WON[i] ? C_ASPHALT : C_GRASS);   // keine Spuren im Looping
         emit = Math.max(emit, I);
+        let c = WON[i] ? C_ASPHALT : C_GRASS;
+        const W = car.air ? 0 : wetT[i] * 0.45;      // nasse oder schlammige Reifen nach Pfütze oder Sumpf
+        if (W > I) { I = W; c = wetC[i]; }
+        if (WMUD[i] && !car.air && car.speed > 1) { I = Math.max(I, 0.6); c = C_MUD; }   // Furchen im Schlamm
+        skid.update(i, WX[i], WY[i], WZ[i], car.loop ? 0 : I, c);   // keine Spuren im Looping
       }
       skid.flush();
       smokeAcc += emit * 50 * fdt * clamp(0.3 + car.speed / 12, 0, 1);
@@ -1578,12 +2275,214 @@
         smokeAcc -= 1;
         let pick = 2 + (Math.random() < 0.5 ? 0 : 1);
         if (slR < 0.1 && (slF > 0.1 || !WON[0] || !WON[1])) pick = Math.random() < 0.5 ? 0 : 1;
-        smoke.emit(WX[pick], WY[pick], car.vx, car.vy, WON[pick] ? S_ASPHALT : S_GRASS, WZ[pick]);
+        // kein Rauch unter Wasser und im Schlamm (dort fliegt Dreck, siehe mudThrow)
+        if (WFORD[pick] <= 0.04 && !WMUD[pick]) smoke.emit(WX[pick], WY[pick], car.vx, car.vy, WON[pick] ? S_ASPHALT : S_GRASS, WZ[pick]);
       }
       smoke.update(fdt);
     }
   }
   simulate.acc = 0;
+
+  // --- Steinfeld je Bild: Räder über Steine, Federung, Tempo, Ton, Staub, Splitter
+  const S_DUST = [0.72, 0.67, 0.58], C_CHIP = [0.5, 0.47, 0.42];
+  let dustAcc = 0;
+  function rockStep(fdt) {
+    const k = (params.rockShake === undefined ? 100 : params.rockShake) / 100, sp = car.speed;
+    soundState.gravel = car.gravel * clamp(sp / 14, 0.1, 1.3);
+    for (let i = 0; i < 4; i++) {
+      const lift = !car.air && !car.loop && WGRAV[i] ? rockLift(WX[i], WY[i]) : 0, prev = WLIFT[i];
+      WLIFT[i] = lift;
+      if (lift <= prev + 0.002 || sp < 0.5) continue;
+      const up = Math.min((lift - prev) / Math.max(fdt, 1 / 240), 8) * k;   // wie schnell das Rad hochgeht
+      susp.hv += up * 0.22;
+      susp.pv += (i < 2 ? 1 : -1) * up * 0.035;
+      susp.rv += (i % 2 ? -1 : 1) * up * 0.05;
+      if (prev < 0.01 && lift > 0.035) {            // neuer Stein (keine Kiesel): Schlag, etwas Tempo weg, Auto versetzt
+        const h = lift / 0.25;
+        const f = 1 - clamp(0.035 * h * k, 0, 0.15);
+        car.vx *= f; car.vy *= f; car.speed *= f; car.u *= f; car.v *= f;
+        if (ui.mode !== 'sim') car.s *= f;
+        const nudge = (Math.random() - 0.5) * 0.07 * h * k * clamp(sp / 15, 0.3, 1.2);
+        car.psi += nudge;
+        if (ui.mode === 'sim') car.r += nudge * 6;
+        wallHit = Math.max(wallHit, (1 + 3 * h) * k);
+        DS.Audio.rock(clamp(0.25 + 0.5 * h, 0.2, 1) * clamp(sp / 12, 0.3, 1));
+        for (let n = 0; n < 3; n++) spray.emitV(WX[i], WY[i], WZ[i] + 0.1, car.vx * 0.3 + (Math.random() - 0.5) * 4,
+          car.vy * 0.3 + (Math.random() - 0.5) * 4, 1.5 + Math.random() * 3, C_CHIP, 0.04 + Math.random() * 0.04);
+      }
+    }
+    // Staub über dem Schotter
+    if (car.gravel > 0 && sp > 6 && ui.marks) {
+      dustAcc += car.gravel * Math.min(sp, 50) * 0.7 * fdt;
+      while (dustAcc >= 1) {
+        dustAcc -= 1;
+        const w = 2 + (Math.random() < 0.5 ? 0 : 1);
+        if (WGRAV[w]) smoke.emit(WX[w], WY[w], car.vx * 0.5, car.vy * 0.5, S_DUST, WZ[w]);
+      }
+    } else dustAcc = 0;
+  }
+
+  // --- Spritzwasser aus Pfützen (siehe buildPuddles)
+  const wetIn = [false, false, false, false], wetT = [0, 0, 0, 0], sprayAcc = [0, 0, 0, 0], mudAcc = [0, 0, 0, 0];
+  const C_WATER = [0.80, 0.89, 0.97], C_WET = [0.07, 0.08, 0.10];
+  const C_MUD = [0.17, 0.12, 0.07], C_MUDDROP = [0.33, 0.24, 0.14], C_MUDWATER = [0.45, 0.36, 0.25], S_MUD = [0.55, 0.46, 0.34];
+  const wetC = [C_WET, C_WET, C_WET, C_WET];
+  const fordIn = [false, false, false, false], fordAcc = [0, 0, 0, 0], C_FOAM = [0.95, 0.97, 0.98];
+  let splashBoost = 0;
+  const dropAcc = [0, 0, 0, 0], mistAcc = [0, 0, 0, 0];
+  let bowAcc = 0;
+  const SPLASH_AMP = 1.45;                        // wie wild es spritzt: Höhe und Weite der Tropfen (Benutzer: «übertrieben»)
+  /* Feine Tropfen am Rad i. deep 0..1: Pfütze flach, Furt tief. z0: Höhe, aus der sie kommen.
+   * Zwei Arten wie bei echten Reifen: ein Fächer seitlich aus der Reifenflanke und eine Fahne aus dem Profil nach
+   * hinten oben. Die Tropfen behalten einen Teil des Fahrzeugtempos, Schwerkraft und Luft bremsen sie. */
+  function waterDrops(i, n, deep, z0, sys) {
+    sys = sys || drops;
+    const c = Math.cos(car.psi), s = Math.sin(car.psi), side = i % 2 ? -1 : 1, v = Math.min(car.speed, 60);
+    const nx = -s * side, ny = c * side, rr = Math.random, amp = (0.55 + 0.6 * deep) * SPLASH_AMP;
+    for (let k = 0; k < n; k++) {
+      const keep = 0.2 + 0.6 * rr();
+      let vx, vy, vz, ox = 0;
+      if (rr() < 0.55) {                             // Fächer aus der Flanke: meist ein dichter Schleier, Rest gestreut
+        const sheet = rr() < 0.7, a = rr();
+        const out = v * (sheet ? 0.16 + 0.1 * rr() : 0.05 + 0.32 * rr()) * amp;
+        vx = car.vx * keep + nx * out - c * v * 0.08 * a; vy = car.vy * keep + ny * out - s * v * 0.08 * a;
+        vz = (v * (sheet ? 0.09 + 0.07 * rr() : 0.03 + 0.2 * rr() * rr()) + 0.4 * rr()) * amp;
+        ox = 0.12;
+      } else {                                       // Fahne aus dem Profil
+        const sheet = rr() < 0.65, back = v * (sheet ? 0.12 + 0.08 * rr() : 0.04 + 0.22 * rr()), wob = (rr() - 0.4) * v * 0.05;
+        vx = car.vx * keep - c * back + nx * wob; vy = car.vy * keep - s * back + ny * wob;
+        vz = (v * (sheet ? 0.17 + 0.08 * rr() : 0.06 + 0.26 * rr() * rr()) + 0.3) * amp;
+        ox = -0.02;
+      }
+      const sz = 0.008 + 0.024 * rr() * rr();        // meist sehr klein, einzelne grössere
+      sys.emit(WX[i] - c * (0.2 + 0.25 * rr()) + nx * (ox + 0.08 * rr()), WY[i] - s * (0.2 + 0.25 * rr()) + ny * (ox + 0.08 * rr()),
+        z0 + 0.02 * rr(), vx, vy, vz, sz, 0.5 + 0.9 * rr(), 0.4 + 0.4 * rr());
+    }
+  }
+  /* Schlamm vom Rad i: feine Spritzer wie beim Wasser (Fächer und Fahne), dazu schwere Brocken, die das Profil
+   * nach hinten oben schleudert, und brauner Dunst. Mehr beim Rutschen, hinten mehr als vorn. */
+  const MUD_AMP = 1.25;
+  function mudThrow(i, nFine, nClump, slide) {
+    const z0 = WZ[i] + 0.03, rr = Math.random;
+    if (nFine) waterDrops(i, nFine, 1.0 + 0.8 * slide, z0, mudDrops);     // höher als Wasser in Pfützen
+    const c = Math.cos(car.psi), s = Math.sin(car.psi), side = i % 2 ? -1 : 1, v = Math.min(car.speed, 60);
+    const nx = -s * side, ny = c * side;
+    for (let k = 0; k < nClump; k++) {
+      const keep = 0.25 + 0.5 * rr(), back = v * (0.08 + 0.25 * rr()) * MUD_AMP, out = v * (rr() - 0.2) * 0.14 * MUD_AMP * (1 + slide);
+      mudClumps.emit(WX[i] - c * 0.35 + nx * 0.1 * rr(), WY[i] - s * 0.35 + ny * 0.1 * rr(), z0 + 0.05 * rr(),
+        car.vx * keep - c * back + nx * out, car.vy * keep - s * back + ny * out,
+        (v * (0.1 + 0.28 * rr()) + 1.2 + 2 * rr()) * MUD_AMP, 0.03 + 0.06 * rr() * rr(), 0.8 + 0.9 * rr(), 0.9 + 0.1 * rr());
+    }
+  }
+  /* zarte Gischtwolke hinter dem Rad i */
+  function waterMist(i, n, z0, k) {
+    const rr = Math.random;
+    for (let m = 0; m < n; m++)
+      mist.emit(WX[i] + (rr() - 0.5) * 0.6, WY[i] + (rr() - 0.5) * 0.6, z0 + 0.15 + 0.2 * rr(),
+        car.vx * (0.2 + 0.3 * rr()) + (rr() - 0.5) * 2, car.vy * (0.2 + 0.3 * rr()) + (rr() - 0.5) * 2, 0.4 + 1.0 * rr(),
+        0.35 + 0.55 * rr(), 0.9 + 1.1 * rr(), (0.09 + 0.09 * rr()) * k);
+  }
+  /* Bugwelle in der Furt: Wasser schiesst vorn an den Ecken nach aussen und vorn */
+  function bowWave(n, z0) {
+    const c = Math.cos(car.psi), s = Math.sin(car.psi), v = Math.min(car.speed, 60), rr = Math.random;
+    for (let k = 0; k < n; k++) {
+      const side = rr() < 0.5 ? 1 : -1, nx = -s * side, ny = c * side, fx = car.x + c * 2.05 + nx * (0.55 + 0.4 * rr());
+      const fy = car.y + s * 2.05 + ny * (0.55 + 0.4 * rr()), out = v * (0.2 + 0.4 * rr()) * SPLASH_AMP, fwd = 0.6 + 0.35 * rr();
+      drops.emit(fx, fy, z0, car.vx * fwd + nx * out, car.vy * fwd + ny * out, (v * (0.06 + 0.22 * rr()) + 0.8 * rr()) * SPLASH_AMP,
+        0.008 + 0.02 * rr() * rr(), 0.6 + 0.8 * rr(), 0.5 + 0.4 * rr());
+    }
+  }
+  function sprayDrop(i, fs, burst, color, low, z0) {
+    const c = Math.cos(car.psi), s = Math.sin(car.psi), side = i % 2 ? -1 : 1, rear = i >= 2;
+    const nx = -s * side, ny = c * side, rr = Math.random, k = burst ? 1.6 : 1;
+    const out = (0.8 + 3.2 * rr()) * fs * k, back = (0.5 + 2.5 * rr()) * fs, keep = 0.3 + 0.4 * rr();
+    const up = (1.2 + (rear ? 4.2 : 3.0) * rr()) * fs * (burst ? 1.5 : 1) * (low ? 0.55 : 1);
+    spray.emitV(WX[i] - c * 0.25 + nx * 0.12, WY[i] - s * 0.25 + ny * 0.12, z0 === undefined ? WZ[i] + 0.06 : z0,
+      car.vx * keep + nx * out * (low ? 0.6 : 1) - c * back, car.vy * keep + ny * out * (low ? 0.6 : 1) - s * back, up,
+      color || C_WATER, (0.08 + 0.06 * rr() * fs) * (low ? 1.3 : 1));
+  }
+  function wetStep(fdt) {
+    const sp = car.speed, fs = clamp(sp / 25, 0.25, 1.6);
+    // Sumpf: Schlammbrocken fliegen, mehr beim Rutschen; danach braune Spuren; Ton «Sumpf»
+    for (let i = 0; i < 4; i++) {
+      if (!WMUD[i] || car.air || sp < 1) { mudAcc[i] = 0; continue; }
+      wetT[i] = 1; wetC[i] = C_MUD;
+      const slide = clamp(i < 2 ? car.slideF : car.slideR, 0, 1);
+      mudAcc[i] += Math.min(sp, 60) * (1 + 3 * slide) * (i >= 2 ? 1.5 : 0.8) * fdt;   // Einheiten: je 1 rund 28 Spritzer
+      const nUnits = Math.floor(mudAcc[i]); mudAcc[i] -= nUnits;
+      if (nUnits) mudThrow(i, nUnits * 34, Math.round(nUnits * (4 + 7 * slide)), slide);
+      if (sp > 5 && Math.random() < (6 + 20 * slide) * fdt * (i >= 2 ? 1 : 0.4))   // brauner Dunst
+        mudMist.emit(WX[i] + (Math.random() - 0.5) * 0.5, WY[i] + (Math.random() - 0.5) * 0.5, WZ[i] + 0.25,
+          car.vx * 0.3, car.vy * 0.3, 0.4 + Math.random() * 0.6, 0.35 + 0.4 * Math.random(), 0.9 + 0.8 * Math.random(),
+          0.06 + 0.06 * Math.random());
+    }
+    // Im Sumpf quietschen die Reifen nicht (soundState.dirt), Rutschen macht dort mehr Schlammgeräusch
+    const slideNow = Math.max(car.slideR, car.slideF) * clamp(sp / 8, 0, 1);
+    soundState.mud = car.mud * (clamp(sp / 15, 0.15, 1.2) + 0.8 * slideNow);
+    soundState.dirt = car.mud;
+    // Furt: alle Räder tief im Wasser: viel Gischt, Bugwelle, Schaum auf dem Wasser, lautes Rauschen
+    let fordN = 0, fordEntry = 0;
+    const FW = track.fordLevel;
+    for (let i = 0; i < 4; i++) {
+      if (WFORD[i] <= 0.04) { fordIn[i] = false; fordAcc[i] = 0; continue; }
+      fordN++; wetT[i] = 1; wetC[i] = C_WET;
+      if (!fordIn[i] && sp > 3) {                   // Eintauchen: ein Schwall aus feinen Tropfen
+        fordEntry = Math.max(fordEntry, fs);
+        waterDrops(i, Math.round(2200 * fs), 1.4, FW);
+        waterMist(i, 22, FW, 1.8);
+      }
+      fordIn[i] = true;
+      fordAcc[i] += Math.min(sp, 60) * (i < 2 ? 170 : 140) * fdt;
+      const nd = Math.floor(fordAcc[i]); fordAcc[i] -= nd;
+      if (nd) waterDrops(i, nd, 1, FW);
+      mistAcc[i] += (sp > 4 ? Math.min(sp, 60) * 2.2 : 0) * fdt;
+      while (mistAcc[i] >= 1) { mistAcc[i] -= 1; waterMist(i, 1, FW, 1.5); }
+      if (sp > 1.5 && Math.random() < 10 * fdt) foam.emit(WX[i], WY[i], car.vx * 0.25, car.vy * 0.25, C_FOAM, FW - 0.3);
+    }
+    if (fordN >= 2 && sp > 3) {                     // Bugwelle vorn
+      bowAcc += Math.min(sp, 60) * 110 * fdt;
+      const nb = Math.floor(bowAcc); bowAcc -= nb;
+      if (nb) bowWave(nb, FW);
+    } else bowAcc = 0;
+    const fordSound = fordN && sp > 0.5 ? (0.6 + 0.6 * fordN / 4) * clamp(sp / 18, 0.3, 1.4) : 0;
+    if (fordEntry > 0) { splashBoost = Math.max(splashBoost, fordEntry * 0.8); wallHit = Math.max(wallHit, 3 + fordEntry * 3); }
+    foam.update(fdt);
+    if (!ui.puddles || !puddles.length) {
+      splashBoost *= Math.exp(-fdt / 0.25);
+      soundState.water = fordSound ? fordSound + splashBoost : 0;
+      spray.update(fdt); return;
+    }
+    let wet = 0, entry = 0;
+    for (let i = 0; i < 4; i++) {
+      const pd = !car.air && !car.loop && sp > 0.5 ? puddleAt(WX[i], WY[i], WZ[i]) : null, inW = !!pd;
+      if (inW) {
+        const cw = pd.mud ? C_MUDWATER : C_WATER, cs = pd.mud ? C_MUDWATER : C_SPLASH;
+        if (!wetIn[i] && sp > 3) {                  // Eintauchen: ein Schwall
+          entry = Math.max(entry, fs);
+          if (pd.mud) { waterDrops(i, Math.round(1100 * fs), 0.75, WZ[i] + 0.04, mudDrops); waterMist(i, 5, WZ[i], 0.6); }
+          else { waterDrops(i, Math.round(1100 * fs), 0.75, WZ[i] + 0.04); waterMist(i, 10, WZ[i], 1.4); }
+        }
+        wetT[i] = 1; wetC[i] = pd.mud ? C_MUD : C_WET; wet++;
+        {                                            // feine Tropfen und zarte Gischt, im Sumpf braun
+          dropAcc[i] += Math.min(sp, 60) * 95 * fdt;
+          const nd = Math.floor(dropAcc[i]); dropAcc[i] -= nd;
+          if (nd) waterDrops(i, nd, 0.6, WZ[i] + 0.04, pd.mud ? mudDrops : drops);
+          mistAcc[i] += (sp > 6 ? Math.min(sp, 60) * (i >= 2 ? 1.4 : 0.7) : 0) * fdt;
+          while (mistAcc[i] >= 1) { mistAcc[i] -= 1; waterMist(i, 1, WZ[i], 1.2); }
+        }
+      } else {
+        sprayAcc[i] = 0;
+        if (!WMUD[i]) wetT[i] = Math.max(0, wetT[i] - sp * fdt / 35);   // trocknet nach rund 35 m
+      }
+      wetIn[i] = inW;
+    }
+    // Ton: Rauschen, solange Räder im Wasser sind, beim Eintauchen kurz lauter (DS.Audio, Kanal «Wasser»)
+    splashBoost = Math.max(splashBoost * Math.exp(-fdt / 0.25), entry * 0.6);
+    soundState.water = Math.max(wet && sp > 1 ? (0.45 + 0.55 * wet / 4) * clamp(sp / 22, 0.25, 1.3) + splashBoost : 0,
+      fordSound ? fordSound + splashBoost : 0);
+    if (entry > 0) wallHit = Math.max(wallHit, 2 + entry * 2);
+    spray.update(fdt);
+  }
 
   const tilt = { pitch: 0, roll: 0 };
   const viewM = new THREE.Matrix4(), viewX = new THREE.Vector3(), viewY = new THREE.Vector3(), viewZ = new THREE.Vector3();
@@ -1663,7 +2562,7 @@
     const roll = (car.vx * Math.cos(car.psi) + car.vy * Math.sin(car.psi)) / carView.r * Math.min(dt, 0.1);
     for (let i = 0; i < 4; i++) {
       carView.wheels[i].position.x = i < 2 ? P.a : -P.b;
-      carView.wheels[i].position.y = carView.r;
+      carView.wheels[i].position.y = carView.r + WLIFT[i];
       carView.wheels[i].rotation.y = i < 2 ? car.delta : 0;
       carView.spin[i].rotation.z = (carView.spin[i].rotation.z - roll) % (2 * Math.PI);
     }
@@ -1674,7 +2573,7 @@
   }
 
   // ------------------------------------------------------------------ Ton
-  const soundState = { speed: 0, drive: 0, slide: 0, vref: 60, boost: false };
+  const soundState = { speed: 0, drive: 0, slide: 0, vref: 60, boost: false, water: 0, mud: 0, gravel: 0, dirt: 0 };
   function updateSound(fdt) {
     const arcade = ui.mode === 'arcade';
     const reversing = arcade ? car.s < -0.3 : car.u < -0.3;
@@ -1698,6 +2597,12 @@
     updateCarView(fdt);
     updateCamera(fdt);
     updateHud(fdt);
+    updateLightShow(fdt);
+    skyDome.position.copy(camera.position);
+    const dropScale = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
+    drops.mat.uniforms.uScale.value = dropScale; mist.mat.uniforms.uScale.value = dropScale; mudDrops.mat.uniforms.uScale.value = dropScale;
+    mudClumps.mat.uniforms.uScale.value = dropScale; mudMist.mat.uniforms.uScale.value = dropScale;
+    renderWater(fdt);
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
@@ -1712,7 +2617,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, three: { scene: scene, camera: camera, renderer: renderer },
+    setCar: setCar, susp: susp, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };
 })(window.DS = window.DS || {});

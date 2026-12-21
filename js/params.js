@@ -180,6 +180,21 @@
   ARCADE_GROUPS.push(SUSP_GROUP);
   SIM_GROUPS.push(SUSP_GROUP);
 
+  // Gelände: gilt in beiden Modi
+  const TERRAIN_GROUP = {
+    title: 'Gelände',
+    items: [
+      { key: 'mudDrag', label: 'Bremswirkung Sumpf', min: 0, max: 200, step: 10, def: 100, unit: '%', dec: 0,
+        hint: 'Wie stark der Schlamm auf dem Rundkurs bremst. 100 % = bei Vollgas rund 125 statt 175 km/h. 0 = kein Unterschied.' },
+      { key: 'rockShake', label: 'Steinfeld rüttelt', min: 0, max: 200, step: 10, def: 100, unit: '%', dec: 0,
+        hint: 'Wie stark die kleinen Steine auf dem Rundkurs das Auto durchschütteln, versetzen und bremsen. Die Felsbrocken bleiben hart.' },
+      { key: 'waterDrag', label: 'Bremswirkung Wasser', min: 0, max: 200, step: 10, def: 100, unit: '%', dec: 0,
+        hint: 'Wie stark das tiefe Wasser vor dem Ziel auf dem Rundkurs bremst. 0 = kein Unterschied.' }
+    ]
+  };
+  ARCADE_GROUPS.push(TERRAIN_GROUP);
+  SIM_GROUPS.push(TERRAIN_GROUP);
+
   DS.MODES = {
     arcade: { label: 'Arcade', groups: ARCADE_GROUPS, presets: ARCADE_PRESETS },
     sim: { label: 'Simulation', groups: SIM_GROUPS, presets: SIM_PRESETS }

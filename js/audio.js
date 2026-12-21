@@ -193,6 +193,29 @@
       chain(noise, filter('bandpass', 2100, 0.8), scrub, tyreBus);
       chain(noise, filter('lowpass', 230, 0.7), rumble, bus);
 
+      // ---- Wasser: durchgehendes Rauschen, solange Räder durch eine Pfütze fahren («schschsch» statt Platschen).
+      //      Helles Zischen und ein tieferes Rauschen, dazu eine langsame Schwankung, damit es nach Gischt klingt.
+      const waterMix = gain(1), waterMod = gain(1), waterOut = gain(0);
+      const wHissBp = filter('bandpass', 2600, 0.55);
+      chain(noise, wHissBp, filter('lowpass', 7500, 0.6), gain(0.9), waterMix);
+      chain(loop(white, 0.83), filter('bandpass', 780, 0.6), gain(0.6), waterMix);
+      chain(waterMix, waterMod, waterOut, filter('highpass', 180, 0.7), master);   // am Kompressor vorbei wie die Reifen
+      chain(loop(wanderBuf, 3.1), gain(0.32), waterMod.gain);
+
+      // ---- Schotter: knirschendes Rauschen, solange Räder im Steinfeld rollen
+      const gravelMix = gain(1), gravelMod = gain(1), gravelOut = gain(0);
+      chain(loop(white, 0.9), filter('bandpass', 1700, 0.8), gain(0.9), gravelMix);
+      chain(loop(white, 0.57), filter('lowpass', 420, 0.8), gain(0.7), gravelMix);
+      chain(gravelMix, gravelMod, gravelOut, filter('highpass', 90, 0.7), master);
+      chain(loop(wanderBuf, 7.3), gain(0.6), gravelMod.gain);
+
+      // ---- Sumpf: tiefes, unruhiges Schmatzen und Blubbern, solange Räder im Schlamm sind
+      const mudMix = gain(1), mudMod = gain(1), mudOut = gain(0);
+      chain(loop(white, 0.61), filter('lowpass', 320, 0.8), gain(1.4), mudMix);
+      chain(loop(white, 0.47), filter('bandpass', 950, 1.1), gain(0.45), mudMix);
+      chain(mudMix, mudMod, mudOut, filter('highpass', 60, 0.7), master);
+      chain(loop(wanderBuf, 2.3), gain(0.55), mudMod.gain);
+
       // ---- Fahrtwind
       const windLp = filter('lowpass', 400, 0.5), wind = gain(0);
       chain(noise, windLp, wind, bus);
@@ -207,7 +230,7 @@
           engine.set(p.rpm, p.load, p.pop);
           set(eLp.frequency, 750 + 4300 * p.load + 0.38 * p.rpm, t, 0.03);
           set(rasp.gain, 0.16 * p.load * p.load * clamp((p.rpm - 2200) / 4000, 0, 1), t, 0.04);
-          const I = clamp(p.tyre, 0, 1);
+          const I = clamp(p.tyre, 0, 1) * (1 - clamp(p.dirt || 0, 0, 1));   // im Sumpf kein Quietschen
           const f = 720 + 330 * I + 3.2 * p.speed;
           set(v1.f, f, t, 0.06); set(v2.f, f * 1.27, t, 0.06);
           set(v1.depth, 30 + 45 * I, t, 0.1); set(v2.depth, 40 + 60 * I, t, 0.1);
@@ -218,6 +241,11 @@
           const w = clamp(p.speed / 60, 0, 1.3);
           set(wind.gain, 0.11 * w * w, t, 0.2);
           set(windLp.frequency, 300 + 22 * p.speed, t, 0.2);
+          const W = clamp(p.water || 0, 0, 1.5);
+          set(waterOut.gain, 0.42 * W, t, W > waterOut.gain.value ? 0.03 : 0.13);
+          set(wHissBp.frequency, 1900 + 35 * Math.min(p.speed, 60), t, 0.1);
+          set(mudOut.gain, 0.5 * clamp(p.mud || 0, 0, 1.3), t, 0.08);
+          set(gravelOut.gain, 0.32 * clamp(p.gravel || 0, 0, 1.3), t, 0.06);
         },
         /* Schlag an der Leitplanke, a = 0..1 */
         hit: function (a) {
@@ -242,6 +270,22 @@
             g.gain.setValueAtTime(0.26 * a / (i + 1), t); g.gain.exponentialRampToValueAtTime(0.0006, t + 0.36 - i * 0.07);
             chain(c, g, fx); c.start(t); c.stop(t + 0.42);
           });
+        },
+        /* Rad schlägt auf einen Stein, a = 0..1: dumpfer Schlag und kurzes Knacken */
+        rock: function (a) {
+          const t = ctx.currentTime;
+          const o = ctx.createOscillator(), og = gain(0);
+          o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+          og.gain.setValueAtTime(0.9 * a, t); og.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
+          chain(o, og, fx); o.start(t); o.stop(t + 0.22);
+          const burst = function (f, dur, level) {
+            const s = ctx.createBufferSource(); s.buffer = white; s.loop = true;
+            const g = gain(0);
+            g.gain.setValueAtTime(level, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+            chain(s, f, g, fx); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
+          };
+          burst(filter('lowpass', 650, 0.8), 0.12, 1.6 * a);
+          burst(filter('bandpass', 2600, 1.8), 0.05, 0.9 * a);
         },
         /* Boost zündet */
         whoosh: function () {
@@ -288,7 +332,7 @@
   }
 
   // ------------------------------------------------------------------ Laufzeit
-  let ctx = null, graph = null, building = false, enabled = true, volume = 0.7, lastHit = 0, wasBoost = false;
+  let ctx = null, graph = null, building = false, enabled = true, volume = 0.7, lastHit = 0, lastRock = 0, wasBoost = false;
   const drive = createDrive();
 
   function applyVolume() {
@@ -329,6 +373,10 @@
     state: function () { return !enabled ? 'off' : (ctx && graph && ctx.state === 'running' ? 'on' : 'locked'); },
     update: function (dt, s) {
       const p = driveStep(drive, s, dt);
+      p.water = s.water || 0;
+      p.mud = s.mud || 0;
+      p.gravel = s.gravel || 0;
+      p.dirt = s.dirt || 0;
       if (!graph || ctx.state !== 'running') { wasBoost = s.boost; return; }
       graph.apply(p);
       if (s.boost && !wasBoost) graph.whoosh();
@@ -340,6 +388,13 @@
       if (now - lastHit < 0.13) return;
       lastHit = now;
       graph.hit(Math.pow(clamp(strength / 14, 0.05, 1), 0.6));     // auch leichte Streifer sollen hörbar sein
+    },
+    rock: function (strength) {
+      if (!graph || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      if (now - lastRock < 0.045) return;
+      lastRock = now;
+      graph.rock(clamp(strength, 0.05, 1));
     },
     info: function () { return { gear: drive.gear + 1, rpm: Math.round(drive.rpm) }; },
     // für Messungen in der Konsole

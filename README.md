@@ -41,8 +41,16 @@ sobald eine Taste daran gedrückt wird.
 - **Drei Kameras**: von oben, von hinten, Übersicht.
 - **Leitplanken** rundum, das Auto kann die Strecke nicht verlassen.
 - **Ton**: V8-Motor, Reifenquietschen, Leitplanke.
-- **Drei Rally-Autos** zur Wahl (Panel, Abschnitt «Ansicht»): Rally-Hatch, Achtziger-Coupé und Wüsten-Truck.
+- **Rally-Auto** aus Blender, detailliert (Skript `blender/rally.py`, Modell `models/rally.glb`).
+- **Start**: Jedes Spiel beginnt auf dem Rundkurs in der Sicht von hinten.
+- **Lichtshow** an Start und Ziel: je Seite sechs Scanner mit Lichtkegeln und Lasern, Farben und Muster wechseln.
 - **Federung**: Die Karosserie federt auf Rampen ein und wippt nach der Landung nach.
+- **Rally-Abschnitt im Sumpf** auf dem Rundkurs: vier enge Haarnadeln im Schlamm, ohne Reifenquietschen, das Auto wird
+  langsamer (Regler «Bremswirkung Sumpf»).
+- **Steinfeld** auf dem Rundkurs: Schotter und über tausend Steine in allen Grössen, die das Auto durchschütteln.
+- **Furt** auf dem Rundkurs: tiefes Wasser mit echter Spiegelung, Wellen und Gischt (Regler «Bremswirkung Wasser»).
+- **Abendsonne** tief im Westen, warmes Licht, lange Schatten, Scheinwerfer, die die Strasse ausleuchten.
+- **Wasserpfützen** auf allen Strecken: Es spritzt und platscht beim Durchfahren, danach nasse Reifenspuren.
 - **Regler** für Drift, Fahren, Lenkung und Federung, dazu Voreinstellungen. «Werte kopieren» legt die aktuellen Werte
   als JSON in die Zwischenablage.
 

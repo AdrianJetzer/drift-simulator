@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 ssh "$SERVER" "mkdir -p $ZIEL/site.neu && rm -rf $ZIEL/site.neu/*"
 # Nur das Spiel selbst: index.html, js/ und vendor/
-COPYFILE_DISABLE=1 tar -czf - --exclude .DS_Store index.html js vendor | ssh "$SERVER" "tar -xzf - -C $ZIEL/site.neu"
+COPYFILE_DISABLE=1 tar -czf - --exclude .DS_Store index.html js models vendor | ssh "$SERVER" "tar -xzf - -C $ZIEL/site.neu"
 scp -q deploy/server/compose.yaml deploy/server/Caddyfile "$SERVER:$ZIEL/"
 ssh "$SERVER" "set -e; cd $ZIEL
   chown -R root:root site.neu && chmod -R u=rwX,go=rX site.neu

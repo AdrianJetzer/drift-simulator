@@ -13,14 +13,38 @@
 
   // ------------------------------------------------------------------ Strecke 1: Rundkurs
   // Kontrollpunkte in Metern (x rechts, y oben), Fahrtrichtung Gegenuhrzeigersinn.
+  // Rally-Abschnitt (Sumpf) nach der Start-Ziel-Geraden, nach der Skizze des Benutzers: vier Geraden übereinander,
+  // 30 m auseinander, verbunden mit Haarnadeln (Radius 15 m), dann eine Linkskurve hinauf zur oberen Gegengeraden.
+  const arc = function (cx, cy, r, a0, a1, n) {      // Punkte auf einem Kreisbogen, Winkel in Grad
+    const out = [];
+    for (let k = 0; k <= n; k++) {
+      const a = (a0 + (a1 - a0) * k / n) * Math.PI / 180;
+      out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+    return out;
+  };
+  const RALLY = [].concat(
+    arc(345, 47, 15, -90, 90, 4),                          // Haarnadel links hinauf
+    [[322, 62]],                                           // Gerade nach Westen
+    arc(300, 77, 15, -90, -270, 4),                        // Haarnadel rechts
+    [[325, 92]],                                           // Gerade nach Osten
+    arc(350, 107, 15, -90, 90, 4),                         // Haarnadel links
+    [[312, 122]],                                          // Gerade nach Westen
+    arc(275, 137, 15, -90, -270, 4),                       // Haarnadel rechts
+    [[312, 152]],                                          // Gerade nach Osten
+    arc(350, 172, 20, -90, 0, 2),                          // Linkskurve hinauf
+    arc(350, 185, 20, 0, 90, 2)                            // und nach Westen auf die Gegengerade
+  );
   const CONTROL = [
-    [130, 30], [200, 30], [300, 32],                       // Start-Ziel-Gerade
-    [355, 50], [385, 100], [375, 160], [335, 205], [275, 222], // lange, schnelle Linkskurve
+    [130, 30], [200, 30], [300, 32]                        // Start-Ziel-Gerade
+  ].concat(RALLY, [
+    [275, 222],
     [220, 205], [190, 170], [150, 160], [120, 185], [90, 215], [50, 220], // S-Kurven
     [22, 195], [25, 150],                                  // mittlere Linkskurve
     [60, 128], [110, 122], [146, 122], [160, 116], [166, 102], [160, 88], [146, 82], [110, 82], // enge Haarnadel
     [50, 80], [32, 73], [25, 55], [32, 37], [50, 30]                 // Schlusskurven
-  ];
+  ]);
+  const RALLY0 = 3, RALLY1 = 3 + RALLY.length;           // Kontrollpunkte des Rally-Abschnitts
 
   /* Zentripetale Catmull-Rom-Kurve (kein Überschwingen in engen Kurven) */
   function catmull(p0, p1, p2, p3, t) {
@@ -42,7 +66,25 @@
       const p0 = CONTROL[(i - 1 + n) % n], p1 = CONTROL[i], p2 = CONTROL[(i + 1) % n], p3 = CONTROL[(i + 2) % n];
       for (let k = 0; k < 40; k++) dense.push(catmull(p0, p1, p2, p3, k / 40));
     }
-    return { dense: dense, jumps: [], banks: [] };
+    // Weg entlang der Mittellinie bis zu jedem Punkt; L = ganze Runde
+    const sAt = [0];
+    for (let k = 1; k <= dense.length; k++) {
+      const a = dense[k - 1], b = dense[k % dense.length];
+      sAt.push(sAt[k - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+    }
+    const L = sAt[dense.length];
+    // Sumpf: der ganze Rally-Abschnitt. Steinfeld und Furt liegen auf dem unveränderten Teil vor dem Ziel, darum vom
+    // Rundenende aus gemessen: so bleiben sie an ihrem Ort, wenn sich der Rally-Abschnitt ändert.
+    // Furt: auf der Geraden vor dem Ziel taucht die Strasse 40 m lang 36 cm unter Wasser. Damit das Wasser nicht
+    // aus der Strecke läuft, liegt davor und danach ein Damm (75 cm), der Wasserspiegel liegt dazwischen.
+    const F0 = L - 223, F1 = L - 183;
+    return {
+      dense: dense, jumps: [], banks: [], dirt: [{ s0: sAt[RALLY0 * 40] - 6, s1: sAt[(RALLY1 - 1) * 40] + 10 }],
+      rocks: [{ s0: L - 405, s1: L - 315 }],      // Steinfeld: Schotter und Steine in allen Grössen
+      fords: [{ s0: F0, s1: F1, level: 0.36 }],
+      hills: [[F0 - 48, 0], [F0 - 24, 0.75], [F0 - 14, 0.75], [F0 + 4, 0], [F1 - 4, 0], [F1 + 14, 0.75], [F1 + 24, 0.75],
+        [F1 + 48, 0]]
+    };
   }
 
   // ------------------------------------------------------------------ Strecke 2: Sprungkurs
@@ -345,6 +387,24 @@
     // ---------------- Brücken und Kreuzungen
     // span = Abschnitte auf Pfeilern. Wo eine Brücke die Strecke quert, liegen in der Draufsicht zwei Fahrbahnen
     // übereinander. Im Umkreis der Kreuzung (cz) entscheidet darum auch die Höhe, welche gemeint ist.
+    const dirt = new Uint8Array(N);                // 1 = Sumpf (Schlamm auf der Fahrbahn)
+    (made.dirt || []).forEach(function (d) {
+      for (let i = Math.floor(d.s0 / ds); i < Math.ceil(d.s1 / ds); i++) dirt[((i % N) + N) % N] = 1;
+    });
+    // Furt: alle Abschnitte, deren Fahrbahn unter dem Wasserspiegel liegt
+    const rock = new Uint8Array(N);                // 1 = Steinfeld
+    (made.rocks || []).forEach(function (d) {
+      for (let i = Math.floor(d.s0 / ds); i < Math.ceil(d.s1 / ds); i++) rock[((i % N) + N) % N] = 1;
+    });
+    const ford = new Uint8Array(N);
+    let fordLevel = 0;
+    (made.fords || []).forEach(function (f) {
+      fordLevel = f.level;
+      for (let i = Math.floor((f.s0 - 14) / ds); i < Math.ceil((f.s1 + 14) / ds); i++) {   // zwischen den Dammkronen
+        const k = ((i % N) + N) % N;
+        if (hA[k] < f.level - 0.01 || hB[k] < f.level - 0.01) ford[k] = 1;
+      }
+    });
     const span = new Uint8Array(N), cz = new Uint8Array(N), crossings = [];
     (made.bridges || []).forEach(function (bd) {
       const i0 = idxOf(bd.s0), i1 = idxOf(bd.s1);
@@ -375,7 +435,7 @@
     const track = {
       name: def.name, N: N, ds: ds, px: px, py: py, tx: tx, ty: ty, curv: curv, width: width, length: length,
       bbox: { minX: minX, maxX: maxX, minY: minY, maxY: maxY },
-      gap: gap, bank: bank, jumps: jumps, loops: loops, loopAt: loopAt, span: span, crossings: crossings, bankHeight: BANK_H, bankSlope: BANK_SLOPE, bankCurv: 1 / (made.bankRadius || 55), closeError: made.closeError || 0,
+      gap: gap, bank: bank, dirt: dirt, ford: ford, fordLevel: fordLevel, rock: rock, jumps: jumps, loops: loops, loopAt: loopAt, span: span, crossings: crossings, bankHeight: BANK_H, bankSlope: BANK_SLOPE, bankCurv: 1 / (made.bankRadius || 55), closeError: made.closeError || 0,
       hasHeight: jumps.length > 0 || made.banks.length > 0 || hills.length > 0 || loops.length > 0,
       high: hills.length > 0 || loops.length > 0,       // echte Höhenunterschiede: die Kamera von oben fährt mit
       crest: !!made.crest,                              // Kuppen heben das Auto ab, Gefälle beschleunigt

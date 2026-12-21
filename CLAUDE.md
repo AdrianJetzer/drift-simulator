@@ -20,8 +20,9 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 - three.js liegt als `vendor/three.min.js` (r159) bei. Das ist die letzte Version mit klassischem Build,
   die Warnung dazu in der Konsole ist harmlos. Nicht aktualisieren.
 - Ton ist vollständig mit Web Audio synthetisiert, es gibt keine Audiodateien.
-- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, cars, main.
-- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen acht erhöhen.
+- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, main.
+- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen neun erhöhen.
+  `cars.js` hängt dieselbe Nummer auch an die Modelle in `models/` (liest sie aus der eigenen Skriptadresse).
   Sonst mischt der Browser beim Neuladen alte und neue Dateien aus dem Zwischenspeicher (so geschehen: neue `main.js`
   mit alter `params.js`, ein neuer Regler fehlte und das Auto rechnete mit NaN).
 
@@ -37,7 +38,7 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 
 Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io/ (http leitet auf https um).
 
-- Aktualisieren: `sh deploy/deploy.sh` im Projektordner. Das kopiert `index.html`, `js/` und `vendor/` nach
+- Aktualisieren: `sh deploy/deploy.sh` im Projektordner. Das kopiert `index.html`, `js/`, `models/` und `vendor/` nach
   `/srv/drift-simulator/site` (per SSH als `root@2.29.223.205`) und startet den Container, falls nötig.
   Nur auf Wunsch des Benutzers ausführen, der Stand ist danach sofort öffentlich.
 - Auf dem Server liefert ein eigener kleiner Caddy-Container die Dateien aus (`deploy/server/compose.yaml`,
@@ -57,7 +58,9 @@ Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io
 | `js/track.js` | Strecken `DS.TRACKS`, Geometrie und Höhenprofil (`DS.buildTrack`) |
 | `js/audio.js` | Ton `DS.Audio`: V8-Motor im AudioWorklet, Reifen, Leitplanke, Boost |
 | `js/billboards.js` | Fünf auf Canvas gemalte Werbetafeln `DS.Billboards` |
-| `js/cars.js` | Drei Rally-Autos `DS.Cars`, aus einfachen Körpern gebaut |
+| `js/glb.js` | Kleiner eigener Lader für `.glb` aus Blender (`DS.loadGLB`) |
+| `js/cars.js` | Das Auto `DS.Cars`: lädt `models/rally.glb`, Ersatzblock, falls das nicht geht |
+| `blender/rally.py` | Baut das Blender-Auto per Skript, schreibt `models/rally.glb` und `blender/rally.blend` |
 | `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Hauptschleife |
 | `serve.ps1` | Kleiner statischer Webserver in PowerShell |
 
@@ -69,19 +72,15 @@ Lenkung: `input.steer` positiv = nach rechts.
 
 ## Auto und Federung (`js/cars.js`, `js/main.js`)
 
-Der Benutzer wollte «ein cooles Rally Auto», drei Vorschläge zum Aussuchen und eine Federung, die bei der Landung
-nachfedert, alles über Regler steuerbar. Entschieden: «wir behalten alle drei». Alle drei bleiben im Panel wählbar,
-Standard ist der Rally-Hatch (Nummer 0).
+Es gibt nur noch ein Auto: das Rally-Auto aus Blender (siehe unten). Die drei früheren, aus einfachen Körpern
+gebauten Autos (Rally-Hatch, Achtziger-Coupé, Wüsten-Truck) hat der Benutzer entfernen lassen («die drei low poly
+Autos fliegen nun raus, wir behalten nur das Blender Modell»), die Auswahl «Auto» im Panel ist weg.
 
-- `DS.Cars.list` hat drei Modelle: Rally-Hatch (blau/gelb), Achtziger-Coupé (weiss mit rot-blauen Streifen),
-  Wüsten-Truck (orange, Überrollkäfig, grössere Räder). Frei erfunden, ohne Marken und ohne echte Lackierungen.
-  Das soll so bleiben.
-- Gebaut aus Seitenprofilen (`THREE.Shape`, quer durchgezogen, mit Radhäusern), Kästen, Zylindern und Rohren.
-  Achsen im Modell: x nach vorn, y nach oben, z nach rechts, Ursprung in der Mitte zwischen den Achsen am Boden.
-  Aussenmasse rund 4.3 × 2 m, passend zu den Karosseriepunkten der Leitplanken.
-- `DS.Cars.build(i)` liefert `{ body, wheel(), tail, wheelR }`. `carView.set(i)` in `main.js` tauscht das Modell,
-  `setCar(i)` speichert die Wahl (Auswahl «Auto» im Panel unter «Ansicht»). Die Räder hängen an `carView.group`,
-  nicht an der Karosserie: `wheels[i]` lenkt, `spin[i]` dreht sich mit dem Tempo.
+- Achsen im Modell: x nach vorn, y nach oben, z nach rechts, Ursprung in der Mitte zwischen den Achsen am Boden.
+  Aussenmasse rund 4.3 × 2 m, passend zu den Karosseriepunkten der Leitplanken. Frei erfunden, ohne Marken.
+- `DS.Cars.build()` liefert `{ body, wheel(side), hub(side), tail, wheelR, ready }`. `carView.set()` in `main.js`
+  baut das Auto. Lädt die Datei nicht (etwa unter `file://`), zeigt `cars.js` einen schlichten Block mit Rädern.
+  Die Räder hängen an `carView.group`, nicht an der Karosserie: `wheels[i]` lenkt, `spin[i]` dreht sich mit dem Tempo.
 - Federung (`updateSuspension`): nur das Bild, die Fahrphysik rechnet ohne sie. Drei gedämpfte Schwinger für Heben,
   Nicken und Wanken der Karosserie über den Rädern. Angetrieben von `car.gz` (Rampen, Mulden, Kuppen), vom Schlag
   bei der Landung (`car.kick`, in `vertical()` gesetzt) und von Längs- und Querbeschleunigung. Im Flug hängen die
@@ -90,6 +89,38 @@ Standard ist der Rally-Hatch (Nummer 0).
   Schlag bei der Landung, Wanken und Nicken. `main.js` liest sie direkt aus `params`, nicht aus `P`.
 - Gemessen im Standard (2 Hz, 30 %, 15 cm): Landung am steilen Kicker 15 cm tief (Anschlag), zurück auf +8 cm,
   dann −3 cm, nach 0.75 s ruhig. Über rund 20 cm Federweg schauen die Räder durch die Kotflügel.
+
+### Auto aus Blender (`blender/rally.py`, `models/rally.glb`)
+
+Auf Wunsch «super detailliertes Rally Auto», Weg über Blender. Vorbild war ein Bild des Benutzers (moderner Rally-Hatch
+mit Red-Bull-Lackierung), sein Auftrag: «EINFACH OHNE RED BULL». Darum keine Logos, keine Sponsoren, auch kein
+Löwe und keine «308» (Peugeot), Startnummer 18.
+
+- Gebaut wird nur per Skript, Blender läuft dafür im Hintergrund, die Blender-App muss nicht offen sein:
+  `/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python blender/rally.py -- render`
+  (`render` schreibt Ansichten nach `blender/render/`, nicht im Repo). Blender 5.3. Wer Masse oder Farben ändert,
+  ändert `rally.py` und baut neu, `rally.blend` ist nur zum Anschauen und wird jedes Mal überschrieben.
+- Karosserie: Querschnitte (`STATIONS`) entlang x, dazwischen glatt interpoliert, Radhäuser per Boolean ausgeschnitten.
+  Die grossen Farbflächen (Silber vorn, Gelb, Rot) sind entlang von Ebenen in die Karosserie geschnitten
+  (`paint_regions`), das gibt saubere Kanten. Kleine Teile (Scheiben, Lichter, Gitter, Nummern, Streifen) sind
+  feine Netze, die per Shrinkwrap auf die Karosserie projiziert werden (`decal`). Auf stark gewölbte Stellen
+  projiziert franst das aus, darum dort keine grossen Flächen projizieren.
+- Aufbau, den `cars.js` erwartet: Objekt «Karosserie» (alles zu einem Netz zusammengefügt), «Rad» im Ursprung mit Achse
+  entlang Blender-y und Aussenseite nach −y, «Nabe» (Bremssattel, lenkt mit, dreht nicht). Das Material «Ruecklicht»
+  ersetzt das Spiel durch sein Bremslicht. Die linken Räder spiegelt das Spiel (`scale.z = −1` in eigener Gruppe).
+- Heck auf Wunsch («heck nur flach, das muss detaillierter sein mit den lichtern»): Rückleuchten aus Gehäuse,
+  rotem Glas, LED-Bändern, Blinker und Rückfahrlicht, aufgedickt (`decal(..., thick=)`), Leuchtband quer über die
+  Klappe, drittes Bremslicht am Dachspoiler. Alle LED-Teile haben das Material «Ruecklicht» und leuchten beim Bremsen.
+  Eigener Stossfänger mit Lüftungsgittern, Kennzeichen, Diffusor mit Finnen und vier dicken Endrohren darunter
+  («da müssen 4 fette auspuffrohre hin»). Die rote Abschleppschlaufe hinten wollte er weg.
+  Ansichten: `-- schoen` (drei Bilder) oder `-- schoen schoen_heck` (nur Nahansicht Heck).
+- Rund 50 000 Dreiecke, 17 Materialien, Datei 2.4 MB. Gemessen: Bildaufbau gleich schnell wie mit den einfachen
+  Autos, weniger Zeichenaufrufe (62 statt 114), weil die Karosserie ein Netz ist.
+- Lack, Glas und Chrom glänzen über eine Spiegelung (`scene.environment` in `main.js`, Himmel und zwei helle Flächen).
+  Die übrige Welt ist matt und davon nicht betroffen.
+- `js/glb.js` ist eigener Code, weil der GLTFLoader von three.js für r159 nur als ES-Modul existiert. Er kann nur,
+  was der Export aus `rally.py` braucht (siehe Kopf der Datei). Unter `file://` lädt der Browser keine `.glb`,
+  dann fällt das Spiel auf Auto 0 zurück.
 
 ## Arcade-Modell (`js/arcade.js`)
 
@@ -113,7 +144,9 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
 
 Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.5 m:
 
-1. **Rundkurs**: Catmull-Rom durch Kontrollpunkte, flach.
+1. **Rundkurs**: Catmull-Rom durch Kontrollpunkte, rund 1600 m, mit Rally-Abschnitt im Sumpf, Steinfeld und Furt
+   (siehe unten). Flach bis auf die zwei Dämme
+   der Furt, darum gilt `hasHeight` jetzt auch hier.
 2. **Sprungkurs**: aus Geraden und Kreisbögen (`pathBuilder`), rund 1480 m, mit Höhenprofil:
    - zwei Sprünge (Rampe 3.2 m hoch, Lücken 22 m und 30 m mit Wassergraben, Landerampe 2.4 m hoch),
      nötig sind etwa 100 und 120 km/h an der Kante
@@ -171,6 +204,124 @@ Alles Streckenabhängige in der Szene hängt an der Gruppe `world` und wird in `
 - Nur Strecken mit `track.crest` (Achterbahn): Fällt die Fahrbahn an einer Kuppe schneller weg, als das Auto fallen kann
   (`v² · hc < −1.15 · G_AIR`), hebt es ab. Gefälle schiebt, Steigung bremst. Die alten Strecken bleiben, wie sie waren.
 - Auf Strecken mit `track.high` steigt die Kamera von oben mit dem Auto mit.
+
+## Wasserpfützen (`js/main.js`)
+
+Auf Wunsch «Wasser Pfützen …, die spritzen wenn man drüber fährt». Nur Bild, Ton und Vibration, die Fahrphysik
+merkt nichts davon (nicht verlangt, «Physik jetzt auch toll»).
+
+- `buildPuddles()` (am Ende von `buildWorld()`): rund eine Pfütze je 170 m, fester Zufall je Strecke, also immer
+  an denselben Stellen. Nicht auf Rampen und Landungen, über Lücken, auf der Brücke, in der Steilwand, an Kreuzungen,
+  am Start und auf Stücken steiler als 6 %. Rundkurs 7, Sprungkurs 8, Achterbahn 5 (viele Stellen dort gesperrt).
+  Umriss: Ellipse 5–12 × 4–8 m mit welligem Rand, darunter ein dunkler nasser Rand.
+  Wasser ist ein glänzendes Material und spiegelt über `scene.environment`.
+- `wetStep()` in `simulate()`: Rad in einer Pfütze (`puddleAt`) spritzt Tropfen (`spray`, Partikel mit Schwerkraft,
+  `emitV`), beim Eintauchen ein Schwall mit Gischt, der Controller vibriert kurz.
+- Ton: durchgehendes Rauschen, solange Räder im Wasser sind (`soundState.water`, Kanal «Wasser» in `audio.js`:
+  helles Zischen um 2–4 kHz, tieferes Rauschen um 800 Hz, langsame Schwankung). Lauter mit Tempo und Zahl der
+  nassen Räder, beim Eintauchen kurz noch lauter, klingt in rund 0.4 s aus. Die erste Fassung platschte kurz bei
+  jedem Eintauchen und wiederholt im Wasser, der Benutzer: «macht es zisch wie ein pluck sound, es muss aber
+  schschsch machen». Gemessen (offline): Wasser rund 0.085 RMS, lauter als Quietschen im Drift (rund 0.06).
+  Danach ziehen die Reifen rund 30 m nasse Spuren (`wetT`, nur mit «Reifenspuren und Rauch»).
+- Schalter «Wasserpfützen» im Panel unter «Ansicht», gespeichert als `puddles`.
+- Prüfen: `DS.app.puddles()`, `DS.app.puddleAt(x, y, z)`, `DS.app.simulate(dt)` (ein Bild Simulation samt Spritzen,
+  synchron, mit `hold = true`).
+
+## Sumpf (`js/track.js`, `js/main.js`)
+
+Auf Wunsch «auf der ersten strecke "dirt" section …, das Auto fährt dann durch den sumpf, ist dann etwas langsamer».
+
+- Nur auf dem Rundkurs. Der Sumpf ist ein enger Rally-Abschnitt nach der Start-Ziel-Geraden, gebaut nach einer
+  Skizze des Benutzers («ein richtig geiler enger Ralley abschnitt»): vier Geraden übereinander, 30 m auseinander,
+  verbunden mit Haarnadeln (Radius 15 m, engste Stelle 13 m), dann eine Linkskurve zur oberen Gegengeraden.
+  Kontrollpunkte `RALLY` in `track.js` (Kreisbögen über `arc()`), Sumpf = `RALLY0` bis `RALLY1`, rund 525 m.
+  Vorher war hier eine lange, schnelle Linkskurve (Strecke 1275 m statt 1601 m).
+- Steinfeld und Furt sind vom Rundenende aus gemessen (`L - …`), damit sie an ihrem Ort bleiben, wenn sich der
+  Rally-Abschnitt ändert. Gemessen: benachbarte Fahrbahnen mindestens 28.4 m auseinander (Mittellinien), also nie
+  überlappend. Die Strasse ist auch hier 21.6 m breit, eine schmalere Fahrbahn gibt es bisher nicht.
+- Bild: `buildMud()` legt Schlamm über die ganze Breite samt Randlinien, an den Enden unregelmässige Flecken.
+  Im Sumpf liegen keine Pfützen. Der Benutzer: «Im dirt bereich keine Wasser pfützen» (eine erste Fassung hatte
+  sieben braune Pfützen, weil Claude «gibt es keine Wasser pfützen» als Wunsch nach Pfützen las). Der Code bleibt:
+  `MUD_PUDDLES` in `buildPuddles()` legt Pfützen mit braunem Wasser (`p.mud`, Tropfen `mudDrops`) hinein.
+- Im Sumpf quietschen die Reifen nicht («Im dirt bereich kein Quitschen der Räder»): `soundState.dirt = car.mud`
+  dämpft in `audio.js` die Quietsch-Stimmen, Rutschen gibt dort stattdessen mehr Schlammgeräusch. Gemessen (offline,
+  volles Rutschen): Quietschen auf Asphalt 0.08 RMS, im Sumpf 0.002.
+  Minikarte: brauner Abschnitt.
+- Physik: `wheelPositions()` setzt `WMUD` je Rad und `car.mud` (Anteil 0..1). `mudDrag()` nach dem Fahrmodell in
+  `substep()` bremst mit `mud · (1 + 0.0045 · v²)` m/s², beide Modi. Regler «Bremswirkung Sumpf» (Gruppe «Gelände»,
+  `params.mudDrag`, Standard 100 %). Gemessen mit Vollgas: Arcade von 170 auf 127 km/h am Ende des Sumpfs, mit 0 %
+  164 km/h (die Kurve allein). Simulation von 178 auf 104 km/h, dort bremst es stärker.
+- Effekte: `mudThrow()` wirft Dreck wie beim Wasser (Wunsch: «real matschig …, ich will den dreck fliegen sehen,
+  ähnlich wie beim wasser»): feine nasse Spritzer (`mudDrops`, Punktwolke, Fächer und Fahne über `waterDrops()`,
+  höher als in Pfützen), schwere Brocken, die das Profil nach hinten oben schleudert (`mudClumps`, bis 9 cm), und
+  brauner Dunst (`mudMist`). Viel mehr beim Rutschen, hinten mehr als vorn. Farben bewusst etwas heller als der
+  Boden, sonst sieht man die Spritzer auf dem Schlamm nicht. Kein Reifenrauch im Schlamm. Braune Furchen im Sumpf
+  und 35 m braune Spuren danach. Gemessen: rund 0.2 ms je Bild für alle Partikel. Ton «Sumpf» in `audio.js`: tiefes, unruhiges Schmatzen (`soundState.mud`).
+  Der Controller rüttelt leicht.
+
+## Lichtshow an Start und Ziel (`js/main.js`)
+
+Auf Wunsch: «beim Start Ziel … je 6 fette Scanner mit Laser … Licht-Show vom feinsten, alle Farben, sie wechseln,
+erzeugen Muster, wie auf einem Konzert». Auf allen Strecken an der Startlinie (Index 0).
+
+- `buildLightShow()`: je Seite sechs Scanner, 8 m auseinander (−20 bis +20 m um die Linie), 3.4 m neben der
+  Leitplanke auf Sockel und Mast, mit Bügel und Kopf. Je Scanner ein breiter Lichtkegel (eigener Shader, additiv,
+  Mitte heller, läuft nach 75 m aus), ein Fächer aus fünf Laserstrahlen (`laserMesh`, ein `InstancedMesh` für alle) und
+  ein Lichtfleck, wo der Kegel den Boden trifft (`spotMesh`). Keine echten Lichter, darum billig: gemessen 0.08 ms
+  mehr je Bild.
+- `updateLightShow()` je Bild: sechs Programme (`showPattern`), je 9 s, die letzte Sekunde gleitet ins nächste:
+  gemeinsam schwenken, Kreuz (beide Seiten gegenläufig, Komplementärfarben), Welle (Regenbogen), Fächer (zwei Farben im
+  Wechsel), Boden (Kegel tanzen auf der Strasse, Blitze), Kreise. `DS.app.show.t` setzt die Zeit, zum Prüfen.
+- Helligkeit bewusst niedrig (`uInt` 0.22, Laser 0.55): heller addieren sich die Strahlen zu Weiss und die Farben
+  verschwinden.
+
+## Steinfeld (`js/track.js`, `js/main.js`)
+
+Auf Wunsch «Steinfeld / Rockgarden». Rundkurs, `rocks: [{ s0: 870, s1: 960 }]`, 90 m in den Kurven vor der Furt,
+`track.rock` markiert die Abschnitte.
+
+- `buildRocks()`: Schotter über die ganze Breite und 1100 Steine in allen Grössen (Durchmesser 10–90 cm, höchstens
+  30 cm hoch, die meisten klein: Radius 0.05 + 0.4 · r^2.4), alle überfahrbar. Aus einer verbeulten Ikosaeder-Form,
+  als `InstancedMesh`, fester Zufall. Die erste Fassung hatte 220 grössere Steine und 12 Felsbrocken zum Umfahren,
+  der Benutzer: «die steine sind zu gross, es braucht mehr, unterschiedliche grössen, aber über die grössten kann man
+  immer noch fahren». Der Code für Felsbrocken (`collideRocks()`, Abprall wie an der Leitplanke) ist noch da,
+  `BOULDERS = 0` schaltet sie ab.
+- Steine (`rockStep()` je Bild): `rockLift()` gibt die Höhe des Steins unter jedem Rad (Kuppe). Das Rad wird sichtbar
+  angehoben (`WLIFT`), die Federung bekommt einen Stoss (Heben, Nicken, Wanken je nach Rad). Ab 3.5 cm Höhe zählt
+  es als Schlag: etwas Tempo weg, das Auto wird leicht versetzt, Schlag im Ton (`DS.Audio.rock`), Splitter, Vibration.
+  Dazu Staub und knirschender Schotter im Ton (`soundState.gravel`) und etwas Rollwiderstand in `mudDrag()`.
+  Regler «Steinfeld rüttelt» (Gruppe «Gelände», `params.rockShake`). Gemessen mit Vollgas: 139 auf 115–120 km/h
+  durch das Feld, rund 50 Schläge, 2.9 s (ohne Wirkung 2.2 s).
+
+## Furt, Abendsonne und Scheinwerfer (`js/track.js`, `js/main.js`)
+
+Auf Wunsch: «ein Bereich, wo etwas mehr Wasser ist. Das Wasser muss richtig gute Qualität sein, und da Auto steckt
+mit beiden Räder drin», dazu «eine Sonne …, mit guter Reflektion. Es ist eine späteren Nachmittag» und Scheinwerfer,
+«die zünden geil auf die Strasse».
+
+- Furt: Rundkurs, Gerade vor dem Ziel (`fords: [{ s0: 1052, s1: 1092, level: 0.36 }]`). Davor und danach ein Damm
+  (`hills`, 75 cm), dazwischen liegt die Strasse auf 0 und das Wasser 36 cm darüber. `track.ford` markiert die
+  Abschnitte zwischen den Dammkronen, deren Fahrbahn unter dem Spiegel liegt, `track.fordLevel` die Höhe.
+- Wasser: eigener Shader (`waterMat`): sechs Wellenzüge, Fresnel, Sonnenglitzern, Schaum am Ufer (Attribut `depth`),
+  Farbe nach Tiefe. Echte Spiegelung: `renderWater()` rendert vor jedem Bild die Szene von einer an der
+  Wasserfläche gespiegelten Kamera in `waterRT` (halbe Auflösung), mit globaler Schnittebene, nur wenn die Kamera
+  näher als 450 m ist. Gemessen: Bildaufbau gleich schnell wie ohne (rund 1.5 ms bei 1860 × 1640).
+- Im Wasser: `WFORD` je Rad, `car.ford`; bremst in `mudDrag()` mit `ford · (1.5 + 0.008 · v²)`, Regler
+  «Bremswirkung Wasser» (`params.waterDrag`). Viel Gischt, Schaum auf dem Wasser (`foam`), lautes Rauschen, Vibration.
+- Spritzwasser (Pfützen und Furt): Der Benutzer wollte statt grosser Kugeln «mehr kleine, feine Wasser spritzer, the
+  real deal». Danach «noch etwas mehr übertrieben»: Mengen rund verdoppelt, `SPLASH_AMP` 1.45 macht es höher und weiter.
+  Darum `makeDrops()`: Punktwolken mit eigenem Shader, `drops` (bis 60 000 Tropfen, 1–3 cm, Schwerkraft,
+  Luftwiderstand) und `mist` (zarte Gischtwolken). `waterDrops()` wirft je Rad einen Fächer aus der Reifenflanke und
+  eine Fahne aus dem Profil, meist als zusammenhängender Schleier. `bowWave()` gibt in der Furt eine Bugwelle.
+  Tropfen vor der Kamera (unter 1.5–4.5 m) werden ausgeblendet, sonst sehen sie aus wie Schnee. Schlammlöcher spritzen
+  weiter braune Brocken (`spray`). Von oben spiegelt das Wasser das Himmelsblau (`SKY_TOP`), sonst sah es braun aus.
+- Sonne: `SUN_DIR` (rund 10 Grad hoch, Westen) gilt für Licht, Schatten, Himmel (`skyDome`, Shader mit Verlauf,
+  Schein und Sonnenscheibe, nur in der Sicht von hinten zu sehen), Spiegelung im Lack (`scene.environment`) und
+  Glitzern im Wasser. Warmes Licht, Dunst in Horizontfarbe.
+- Scheinwerfer: zwei `SpotLight` an `carView.group` (nicht an der Karosserie, die beim Autowechsel geleert wird),
+  dazu je eine nach vorn gerichtete leuchtende Fläche. Von oben sieht man die Lichtkegel auf der Strasse.
+- Achtung beim Prüfen: Wird das Auto auf einen ungültigen Index gesetzt (`placeCar(undefined)`), wird alles NaN und
+  die Spiegelung wirft «toArray is not a function». Das kam nur aus einem Test, nicht im Spiel.
 
 ## Brücke und Kreuzung (`js/track.js`, `js/main.js`)
 
@@ -235,7 +386,7 @@ Claude kann weder hören noch mit dem Controller fahren. Darum messen und im Ber
   Fahrmodell des Tons über `DS.Audio._createDrive()` und `_driveStep()`.
 - **Bild**: Screenshots in der Sicht von hinten (`DS.app.ui.cam = 'chase'`), danach den alten Wert wiederherstellen.
   Für Nahaufnahmen des Autos: `DS.app.three` (`scene`, `camera`, `renderer`) mit eigener Kamera rendern und das Bild
-  sofort mit `toDataURL()` lesen. `DS.app.setCar(i)` wechselt das Auto und speichert die Wahl, danach zurückstellen.
+  sofort mit `toDataURL()` lesen. `DS.app.setCar()` baut das Auto neu.
   Nach `placeCar()` erst ein Bild abwarten, sonst löscht der Kamerasprung den Schlag in die Federung (`cam.snap`).
   `DS.app.hold = true` hält die Fahrt an, Bild und Kamera laufen weiter: so lässt sich das Auto für ein Bild
   an eine Stelle setzen, auch mitten in den Looping (mit `substep()` hineinfahren). Danach wieder `false`.
@@ -245,14 +396,27 @@ Claude kann weder hören noch mit dem Controller fahren. Darum messen und im Ber
 
 ## Gespeicherter Zustand
 
-`localStorage`, Schlüssel `driftsim.v1`, mit `v: 2`. Das gewählte Auto steht dort als `car` (Nummer in `DS.Cars.list`). Ist eine Voreinstellung gewählt, gelten immer deren aktuelle Werte,
+`localStorage`, Schlüssel `driftsim.v1`, mit `v: 2`. Kamera und Strecke werden zwar gespeichert, aber beim Laden nicht
+übernommen: Jedes Spiel beginnt in der Sicht von hinten auf dem Rundkurs (Wunsch des Benutzers: «beim ersten spiel
+sieht man immer die 3d ansicht von hinten … und die erste strecke natürlich»). Ist eine Voreinstellung gewählt, gelten immer deren aktuelle Werte,
 gespeicherte Reglerwerte zählen nur bei «Eigene Einstellung». Wer die Reihenfolge der Voreinstellungen ändert,
 muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Die Standardwerte der Federung sind eine erste Annahme von Claude. Der Benutzer hat die Autos angesehen und behält
-  alle drei, zur Federung fehlt noch eine Rückmeldung.
+- Stand v=46 ist auf dem Server (21.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+  Scheinwerfer, Pfützen, Lichtshow. Danach Geändertes ist nur lokal.
+
+- Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
+- Sumpf: vom Benutzer gefahren («sehr gut»), danach zum Rally-Abschnitt umgebaut, das ist noch nicht gefahren.
+  Testfahrer mit vorsichtigem Tempo: Runde 78 s, kein Leitplankenkontakt.
+- Furt, Abendsonne, Scheinwerfer: vom Benutzer gesehen, Spritzwasser danach zweimal verstärkt.
+- Lichtshow: im Standbild geprüft (drei Programme), vom Benutzer noch nicht gesehen.
+- Steinfeld: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
+  Ganze Runde Rundkurs mit Testfahrer 34.8 s, ohne Abheben an den Dämmen.
+- Wasserpfützen: vom Benutzer gefahren («ganz nett»), Ton danach auf Rauschen umgebaut, das ist noch nicht gehört.
+ 
+- Die Standardwerte der Federung sind eine erste Annahme von Claude, eine Rückmeldung dazu fehlt.
 
 - «GTP who?» stand in der Vorgabe, gemalt ist «GPT who?». Ob der Dreher Absicht war, ist nicht geklärt.
 - Kleine Zusatzzeilen auf drei Werbetafeln stammen von Claude, der Benutzer hat sie noch nicht kommentiert.

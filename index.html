@@ -84,8 +84,7 @@
   #panelHead h1 { font-size: 17px; margin: 0 0 10px; }
   .row2 { display: flex; gap: 8px; margin-top: 8px; }
   .row2 > * { flex: 1; min-width: 0; }
-  #preset, #carSel { width: 100%; }
-  #carSel { margin-top: 6px; }
+  #preset { width: 100%; }
   #groups { overflow-y: auto; flex: 1; padding: 4px 16px 24px; }
   details { border-bottom: 1px solid var(--line); padding: 10px 0 6px; }
   summary { cursor: pointer; font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); padding: 2px 0 8px; }
@@ -192,12 +191,9 @@
           <input type="range" id="volume" min="0" max="100" step="5" value="70">
           <div class="hint">Motor, Reifen und Leitplanken. Der Ton startet nach dem ersten Klick oder Tastendruck.</div>
         </div>
-        <div class="prow">
-          <div class="prow-head"><label for="carSel">Auto</label></div>
-          <select id="carSel" title="Auto wählen"></select>
-        </div>
         <label class="check"><input type="checkbox" id="rumble" checked> Controller vibriert beim Rutschen</label>
         <label class="check"><input type="checkbox" id="marks" checked> Reifenspuren und Rauch</label>
+        <label class="check"><input type="checkbox" id="puddles" checked> Wasserpfützen (spritzen beim Durchfahren)</label>
         <div class="row2"><button id="btnClearMarks">Reifenspuren löschen</button></div>
       </details>
     </div>
@@ -205,13 +201,14 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=14"></script>
-<script src="js/physics.js?v=14"></script>
-<script src="js/arcade.js?v=14"></script>
-<script src="js/track.js?v=14"></script>
-<script src="js/audio.js?v=14"></script>
-<script src="js/billboards.js?v=14"></script>
-<script src="js/cars.js?v=14"></script>
-<script src="js/main.js?v=14"></script>
+<script src="js/params.js?v=46"></script>
+<script src="js/physics.js?v=46"></script>
+<script src="js/arcade.js?v=46"></script>
+<script src="js/track.js?v=46"></script>
+<script src="js/audio.js?v=46"></script>
+<script src="js/billboards.js?v=46"></script>
+<script src="js/glb.js?v=46"></script>
+<script src="js/cars.js?v=46"></script>
+<script src="js/main.js?v=46"></script>
 </body>
 </html>

@@ -1,2 +1,5 @@
 .DS_Store
 .claude/settings.local.json
+blender/render/
+*.blend1
+__pycache__/
