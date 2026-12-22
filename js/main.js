@@ -1637,6 +1637,9 @@
   function explode(m, hx, hy, hz) {
     m.slot.busy = false; m.slot.g.position.y = -500;
     missiles.splice(missiles.indexOf(m), 1);
+    boomAt(hx, hy, hz);
+  }
+  function boomAt(hx, hy, hz) {
     const R = Math.random;
     let gh = hz - 0.5;
     if (track.hasHeight) { track.surface(hx, hy, surfM, hz); gh = surfM.gap ? hz - 2 : surfM.h; } else gh = 0;
@@ -1704,12 +1707,10 @@
         if (nearM.dist > hw - 0.12 && m.z - gh < 0.85) { exploded = true; break; }            // Leitplanke
         if (nearM.dist > hw + 4) { exploded = true; break; }                                  // weit neben der Strecke
         if (!gap && m.z < gh + 0.06) { exploded = true; break; }                              // Boden, Rampe
-        if (m.remote && !car.loop && Math.hypot(car.x - m.x, car.y - m.y, car.z + 0.6 - m.z) < 1.9) {   // trifft mich
-          exploded = true; wallHit = Math.max(wallHit, 14); break;
-        }
-        for (let q = 0; q < missileTargets.length; q++) {
+        // Ob eine fremde Rakete ein Auto trifft, meldet ihr Schütze (fx «hit»), bis dahin fliegt sie hier weiter
+        if (!m.remote) for (let q = 0; q < missileTargets.length; q++) {
           const tg = missileTargets[q];
-          if (m.owner && tg.id === m.owner) continue;   // nicht am eigenen Auto des Schützen
+          if (tg.alive === false) continue;
           if (Math.hypot(tg.x - m.x, tg.y - m.y, (tg.z || 0) - m.z) < (tg.r || 1.5)) { if (tg.onHit) tg.onHit(m); exploded = true; break; }
         }
       }
@@ -1994,6 +1995,7 @@
   function resetCar() {
     placeCar(4);
     ammo = 0;                                       // Raketen gibt es erst auf den Platten
+    wreck.t = 0; wreck.shield = 0;
     lap.running = false; lap.time = 0; lap.mid = false; lap.prevIdx = 4;
   }
   let flashT = 0;
@@ -2686,6 +2688,7 @@
     else DS.Arcade.step(car, P, input, DT, 1);
     if ((car.mud > 0 || car.ford > 0 || car.gravel > 0) && !car.air) mudDrag(DT);
     collideWalls();
+    collideCars();
     collideRocks();
     if (track.hasHeight) vertical(DT);
   }
@@ -2709,6 +2712,7 @@
     wallHit *= 0.8;
     simulate.acc += fdt;
     let slF = 0, slR = 0;
+    if (wreck.t > 0) simulate.acc = 0;             // als Wrack steht das Auto
     while (simulate.acc >= DT) {
       substep();
       slF = Math.max(slF, car.slideF); slR = Math.max(slR, car.slideR);
@@ -3132,7 +3136,11 @@
         if (r.snaps.length > 40) r.snaps.shift();
         break;
       }
-      case 'fx': if (m.k === 'm' && Array.isArray(m.d) && m.d.length >= 6) remoteMissile(m.d, m.i); break;
+      case 'fx':
+        if (!Array.isArray(m.d)) break;
+        if (m.k === 'm' && m.d.length >= 6) remoteMissile(m.d, m.i);
+        else if (m.k === 'hit' && m.d.length >= 3) netHit(m.i, m.d);
+        break;
     }
   }
 
@@ -3156,7 +3164,14 @@
     scene.add(group);
     const r = { id: m.i, name: m.n || 'Fahrer', color: color, group: group, body: body, wheels: wheels, spin: spin, made: made,
       wheelR: 0.34, paint: null, tag: null, snaps: [], off: null, last: 0, visible: false, vf: 0,
-      target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i } };
+      target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i, alive: true, onHit: null }, down: 0, dead: false, shield: false,
+      ix: 0, iy: 0, ox: 0, oy: 0, kvx: 0, kvy: 0 };
+    r.target.onHit = function (mm) {                 // meine Rakete trifft: melden, Explosion am Auto, kurz ausblenden
+      netSend({ t: 'fx', k: 'hit', d: [r.id, r3(mm.x), r3(mm.y), r3(mm.z)] });
+      carBoom(r.group.position.x, -r.group.position.z, r.group.position.y, r.color);
+      r.down = 1.5;
+      flash('Treffer: ' + r.name + '!');
+    };
     made.ready.then(function () {
       r.wheelR = made.wheelR;
       made.body.traverse(function (n) {
@@ -3211,10 +3226,128 @@
       const vf = car.vx * Math.cos(car.psi) + car.vy * Math.sin(car.psi);
       net.ws.send(JSON.stringify({ t: 's', d: [Math.round(now), r3(g.position.x), r3(g.position.y), r3(g.position.z),
         r3(q.x), r3(q.y), r3(q.z), r3(q.w), r3(b.position.y), r3(b.rotation.x), r3(b.rotation.z), r3(car.delta || 0), r3(vf),
-        carView.braking ? 1 : 0] }));
+        (carView.braking ? 1 : 0) | (wreck.t > 0 ? 2 : 0) | (wreck.shield > 0 ? 4 : 0)] }));
     }
     net.remotes.forEach(function (r) { remoteStep(r, now, dt); });
   }
+  // ------------------------------------------------------------------ Treffer, Wrack und Neustart (Online)
+  /* Ob eine Rakete trifft, entscheidet der Schütze: Seine Rakete trifft ein fremdes Auto (so wie er es sieht), er meldet
+   * fx «hit» mit der Nummer des Getroffenen. Alle zeigen dann die Explosion am Getroffenen, dessen Spiel lässt das eigene
+   * Auto explodieren. Nach WRECK.t Sekunden steht es an derselben Stelle wieder auf der Strecke (vor einer Rampe 70 m davor),
+   * still, und ist WRECK.shield Sekunden geschützt: Es blinkt, wird nicht getroffen und prallt nicht ab. */
+  const WRECK = { t: 2.2, shield: 2.5 };
+  const wreck = { t: 0, shield: 0 };
+  const C_WRECK = [0.09, 0.09, 0.1];
+  function carBoom(x, y, z, color) {
+    boomAt(x, y, z + 0.4);
+    boomAt(x + (Math.random() - 0.5) * 1.5, y + (Math.random() - 0.5) * 1.5, z + 1.3);
+    const R = Math.random, col = color === undefined ? null : [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255];
+    for (let k = 0; k < 40; k++) {                   // Teile der Karosserie fliegen weg
+      const a = R() * 6.283, sp = 5 + R() * 14;
+      spray.emitV(x, y, z + 0.6, Math.cos(a) * sp, Math.sin(a) * sp, 5 + R() * 12, k % 3 === 0 && col ? col : C_WRECK, 0.08 + R() * 0.16);
+    }
+  }
+  function netHit(shooter, d) {
+    const victim = d[0], hx = d[1], hy = d[2];
+    // die Rakete des Schützen, die hier noch fliegt, explodiert jetzt
+    let best = null, bd = 40;
+    missiles.forEach(function (m) { if (m.remote && m.owner === shooter) { const dd = Math.hypot(m.x - hx, m.y - hy); if (dd < bd) { bd = dd; best = m; } } });
+    if (best) explode(best, best.x, best.y, best.z);
+    const by = net.remotes.get(shooter), byName = by ? by.name : 'jemandem';
+    if (victim === net.id) { myWreck(byName); return; }
+    const r = net.remotes.get(victim);
+    if (r && r.visible && !r.down) {
+      carBoom(r.group.position.x, -r.group.position.z, r.group.position.y, r.color);
+      r.down = 1.5;
+    }
+  }
+  function myWreck(byName) {
+    if (wreck.t > 0 || wreck.shield > 0 || car.loop) return;
+    wreck.t = WRECK.t;
+    carBoom(car.x, car.y, car.z, null);
+    car.s = 0; car.vx = 0; car.vy = 0; car.r = 0; car.vz = 0;
+    carView.group.visible = false;
+    wallHit = Math.max(wallHit, 20); camShake = Math.max(camShake, 0.9);
+    flash('Getroffen von ' + byName + '!');
+  }
+  function wreckStep(dt) {
+    if (wreck.t > 0) {
+      wreck.t -= dt;
+      car.s = 0; car.vx = 0; car.vy = 0; car.r = 0;
+      if (wreck.t <= 0) {                            // wieder auf die Strecke, an derselben Stelle
+        wreck.t = 0;
+        const N = track.N, nn = { dist: 0, idx: 0 };
+        track.nearest(car.x, car.y, nn, car.z);
+        let i = nn.idx;
+        track.jumps.forEach(function (j) {
+          const d = (i - j.start + N) % N, len = (j.end - j.start + N) % N + 25;
+          if (d <= len) i = (j.start - Math.round(70 / track.ds) + N) % N;
+        });
+        for (let k = 0; k < 200 && (track.gap[i] || track.loopAt[i]); k++) i = (i - 1 + N) % N;
+        placeCar(i);
+        wreck.shield = WRECK.shield;
+      }
+    } else if (wreck.shield > 0) wreck.shield = Math.max(0, wreck.shield - dt);
+    carView.group.visible = wreck.t > 0 ? false : wreck.shield > 0 ? Math.floor(wreck.shield * 8) % 2 === 0 : true;
+  }
+
+  // ------------------------------------------------------------------ Zusammenstoss mit anderen Autos (Online)
+  /* Jedes Auto als zwei Kreise (vorn und hinten, Radius 1.05 m, zusammen rund 4.4 × 2.1 m). Jedes Spiel schiebt nur
+   * das eigene Auto aus dem fremden heraus, so wie es das fremde gerade sieht, und tauscht den Schwung wie zwei gleich
+   * schwere Autos (Anteil 1/2, etwas Abprall). Das andere Spiel macht dasselbe von seiner Seite. */
+  const CAR_R = 1.05, CAR_OFF = 1.15, CAR_E = 0.35;
+  const colA = [[0, 0], [0, 0]], colB = [[0, 0], [0, 0]];
+  const KICK_V = Math.exp(-DT / 0.35), KICK_O = Math.exp(-DT / 0.6);
+  function collideCars() {
+    if (!net.remotes.size) return;
+    // Schub, den ein fremdes Auto hier bekommen hat: Es sieht sofort mitgeschoben aus, bis seine eigenen Meldungen nachkommen
+    net.remotes.forEach(function (r) {
+      if (!r.kvx && !r.kvy && !r.ox && !r.oy) return;
+      r.ox = (r.ox + r.kvx * DT) * KICK_O; r.oy = (r.oy + r.kvy * DT) * KICK_O;
+      r.kvx *= KICK_V; r.kvy *= KICK_V;
+      if (Math.abs(r.kvx) + Math.abs(r.kvy) < 0.01 && Math.abs(r.ox) + Math.abs(r.oy) < 0.01) r.kvx = r.kvy = r.ox = r.oy = 0;
+    });
+    if (car.loop || wreck.t > 0 || wreck.shield > 0) return;
+    const arcade = ui.mode === 'arcade', c = Math.cos(car.psi), s = Math.sin(car.psi);
+    colA[0][0] = car.x + c * CAR_OFF; colA[0][1] = car.y + s * CAR_OFF;
+    colA[1][0] = car.x - c * CAR_OFF; colA[1][1] = car.y - s * CAR_OFF;
+    net.remotes.forEach(function (r) {
+      if (!r.visible || r.down > 0 || r.dead || r.shield) return;
+      const g = r.group, rx = r.ix + r.ox, ry = r.iy + r.oy;
+      if (Math.abs(g.position.y - car.z) > 1.6 || Math.abs(rx - car.x) > 6 || Math.abs(ry - car.y) > 6) return;
+      const pr = g.rotation.y, cr = Math.cos(pr), sr = Math.sin(pr);
+      colB[0][0] = rx + cr * CAR_OFF; colB[0][1] = ry + sr * CAR_OFF;
+      colB[1][0] = rx - cr * CAR_OFF; colB[1][1] = ry - sr * CAR_OFF;
+      let pen = 0, nx = 0, ny = 0, cx = 0, cy = 0;
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+        const dx = colA[i][0] - colB[j][0], dy = colA[i][1] - colB[j][1], d = Math.hypot(dx, dy);
+        const p = 2 * CAR_R - d;
+        if (p > pen && d > 1e-4) { pen = p; nx = dx / d; ny = dy / d; cx = (colA[i][0] + colB[j][0]) / 2; cy = (colA[i][1] + colB[j][1]) / 2; }
+      }
+      if (pen <= 0) return;
+      car.x += nx * pen; car.y += ny * pen;           // ganz aus dem anderen heraus
+      let vx = arcade ? Math.cos(car.theta) * car.s : car.vx, vy = arcade ? Math.sin(car.theta) * car.s : car.vy;
+      const ovx = Math.cos(pr) * r.vf + r.kvx, ovy = Math.sin(pr) * r.vf + r.kvy;
+      const vn = (vx - ovx) * nx + (vy - ovy) * ny;   // < 0: aufeinander zu
+      if (vn >= 0) return;
+      const j = -(1 + CAR_E) * vn / 2;               // gleich schwer: jeder bekommt die Hälfte
+      vx += j * nx; vy += j * ny;
+      car.vx = vx; car.vy = vy;
+      r.kvx -= j * nx; r.kvy -= j * ny;               // die andere Hälfte bekommt das fremde Auto
+      const ox = cx - car.x, oy = cy - car.y;         // Stoss neben der Mitte dreht das Auto
+      car.psi += clamp((ox * ny - oy * nx) * j * 0.012, -0.06, 0.06);
+      if (arcade) {
+        const sp = Math.hypot(vx, vy), fwd = vx * c + vy * s >= 0;
+        car.s = fwd ? sp : -sp;
+        if (sp > 0.2) car.theta = fwd ? Math.atan2(vy, vx) : Math.atan2(-vy, -vx);
+      } else car.r *= 0.9;
+      const hit = -vn;
+      if (hit > wallHit) wallHit = hit;
+      DS.Audio.hit(hit);
+      if (hit > 1.5) for (let n = Math.min(8, Math.round(hit)); n > 0; n--) sparks.emit(cx, cy, (vx + ovx) / 2, (vy + ovy) / 2, C_SPARK, car.z + 0.4);
+    });
+  }
+
   function remoteStep(r, now, dt) {
     const s = r.snaps;
     const vis = s.length > 0 && now - r.last < NET.hide;
@@ -3229,7 +3362,8 @@
     if (b) f = clamp((tt - a[0]) / Math.max(1, b[0] - a[0]), 0, 1); else b = a;
     const L = function (k) { return a[k] + (b[k] - a[k]) * f; };
     const g = r.group;
-    g.position.set(L(1), L(2), L(3));
+    r.ix = L(1); r.iy = -L(3);
+    g.position.set(r.ix + r.ox, L(2), -(r.iy + r.oy));
     netQa.set(a[4], a[5], a[6], a[7]); netQb.set(b[4], b[5], b[6], b[7]);
     g.quaternion.slerpQuaternions(netQa, netQb, f);
     r.body.position.set((P.a - P.b) / 2, L(8), 0);
@@ -3241,7 +3375,12 @@
       r.wheels[i].rotation.y = i < 2 ? L(11) : 0;
       r.spin[i].rotation.z = (r.spin[i].rotation.z - roll) % (2 * Math.PI);
     }
-    const brake = (f < 0.5 ? a : b)[13] > 0.5;
+    const fl = (f < 0.5 ? a : b)[13] | 0, brake = (fl & 1) > 0;
+    r.dead = (fl & 2) > 0; r.shield = (fl & 4) > 0;
+    if (r.down > 0) r.down -= dt;
+    const show = !r.dead && !(r.down > 0) && (!r.shield || Math.floor(now / 62) % 2 === 0);
+    r.group.visible = show; r.tag.visible = !r.dead && !(r.down > 0);
+    r.target.alive = !r.dead && !(r.down > 0) && !r.shield;
     r.made.tail.emissive.setHex(brake ? 0xff1a1a : 0x200000);
     r.made.tail.color.setHex(brake ? 0xff3030 : 0x8a1010);
     r.tag.position.set(g.position.x, g.position.y + 2.4, g.position.z);
@@ -3282,6 +3421,7 @@
     else { readInput(now); simulate(fdt); }
     updateSound(fdt);
     updateCarView(fdt);
+    wreckStep(fdt);
     netStep(fdt);
     updateCamera(fdt);
     if (camShake > 0.002) {                         // Explosion in der Nähe: Kamera wackelt kurz
@@ -3310,7 +3450,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, net: net, netConnect: netConnect, netStep: netStep, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, net: net, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

@@ -310,9 +310,22 @@ Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen
   Bremslicht. Die anderen Autos (`net.remotes`) sind dasselbe Blender-Modell, der Lack (Material «Lack») in ihrer Farbe,
   Namensschild darüber (Ebene 1), Punkt auf der Minikarte. Eingeblendet mit 110 ms Verzug zwischen zwei Meldungen,
   nach Uhr des Senders (kleinster Abstand der Uhren). Nach 3 s ohne Meldung ausgeblendet.
-- Geister: keine Kollision zwischen Autos. Raketen gehen als `fx` mit und fliegen bei allen (`remoteMissile`, ohne
-  Vorrat, höchstens 8 gleichzeitig, eigene höchstens 4). Sie explodieren an fremden Autos (`missileTargets`, nicht am
-  Auto des Schützen) und an meinem eigenen, schaden aber nicht (noch nicht verlangt).
+- Raketen gehen als `fx` mit und fliegen bei allen (`remoteMissile`, ohne Vorrat, höchstens 8 gleichzeitig, eigene
+  höchstens 4).
+- Treffer (Wunsch: «Raketen sollen andere Autos treffen, Auto explodiert und respawned dann einfach»): Ob eine Rakete
+  trifft, entscheidet der Schütze. Trifft seine Rakete ein fremdes Auto (`missileTargets`, so wie er es sieht), meldet
+  er `fx` «hit» mit der Nummer des Getroffenen. Fremde Raketen treffen hier keine Autos von selbst, sie fliegen weiter,
+  bis die Meldung kommt (`netHit`: dann explodiert die Rakete des Schützen, die hier noch fliegt). Der Getroffene
+  explodiert (`carBoom`: zwei Explosionen, Karosserieteile in seiner Farbe), steht `WRECK.t` = 2.2 s als Wrack
+  (Auto unsichtbar, keine Fahrt), dann an derselben Stelle wieder auf der Strecke, still (vor einer Rampe 70 m davor),
+  und ist `WRECK.shield` = 2.5 s geschützt: blinkt, wird nicht getroffen, prallt nicht ab. Meldungen «Treffer: Name!»
+  und «Getroffen von Name!». Wrack und Schutz gehen als Merker in der Lage mit (Bit 2 und 4, Bit 1 = Bremslicht).
+- Zusammenstoss (`collideCars()` in `substep()` nach den Leitplanken): jedes Auto als zwei Kreise (vorn und hinten,
+  Radius 1.05 m). Jedes Spiel schiebt nur das eigene Auto heraus und tauscht den Schwung wie zwei gleich schwere Autos
+  (Abprall 0.35). Die andere Hälfte des Schubs bekommt das fremde Auto hier sofort als Versatz (`kvx`, `ox`, klingt in
+  rund 0.5 s ab), sonst bliebe man an seiner veralteten Lage hängen. Funken, Ton, Vibration. Gemessen: Auffahren mit
+  81 km/h auf ein stehendes Auto, danach 29 km/h, das andere rund 3 m weitergeschoben, kein Durchdringen.
+  Streifen mit 107 km/h kostet rund 10 km/h. Mit zwei echten Fahrern noch nicht gefahren.
 - Panel «Online»: Name (`ui.name`, gespeichert, sonst «Fahrer NN»). HUD-Zeile «Online»: allein, n Fahrer, offline.
   Streckenwechsel meldet sich beim Dienst um, dort sieht man nur die Fahrer derselben Strecke.
 - Gemessen: lokal mit 0–45 ms zufälligem Verzug je Meldung fährt ein fremdes Auto gleichmässig (30 m/s, ±2 %).
@@ -506,15 +519,16 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=57 ist auf dem Server (22.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
-  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker, Raketen-Platten, Online-Modus. Danach Geändertes ist nur lokal.
+- Stand v=59 ist auf dem Server (22.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker, Raketen-Platten, Online-Modus
+  mit Treffern und Zusammenstoss. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
 - Sumpf: vom Benutzer gefahren («sehr gut»), danach zum Rally-Abschnitt umgebaut, das ist noch nicht gefahren.
   Testfahrer mit vorsichtigem Tempo: Runde 78 s, kein Leitplankenkontakt.
 - Furt, Abendsonne, Scheinwerfer: vom Benutzer gesehen, Spritzwasser danach zweimal verstärkt.
 - Online-Modus: lokal mit zwei Tabs und auf dem Server mit einem Testfahrer geprüft, noch nie mit zwei echten Fahrern.
-  Raketen treffen andere Autos nur sichtbar, ohne Wirkung. Autos fahren durcheinander hindurch.
+  Treffer mit Explosion und Neustart sowie Zusammenstösse sind lokal und auf dem Server mit einem Testfahrer geprüft.
 - Raketen-Platten: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
 - Ziel-Kicker auf dem Rundkurs: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
 - Raketenwerfer: im Standbild und mit Messung geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
