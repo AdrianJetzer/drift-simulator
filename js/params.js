@@ -88,6 +88,8 @@
       items: [
         { key: 'driftG', label: 'Drift beginnt ab', min: 0.2, max: 8, step: 0.1, def: 4, unit: 'g', dec: 1,
           hint: 'Ab dieser Querbeschleunigung driftet das Auto von selbst. Klein = driftet schon bei leichtem Einlenken. Ganz rechts = nur noch mit der Drift-Taste.' },
+        { key: 'driftHold', label: 'Drift-Haltezeit', min: 0, max: 1, step: 0.05, def: 0.25, unit: 's', dec: 2,
+          hint: 'So lange muss die Kurve stark genug sein, bevor der Drift beginnt. Kurze Lenkstösse lösen dann keinen Drift aus. 0 = sofort. Gilt nicht mit der Drift-Taste und nicht beim Wechsel von Drift zu Drift.' },
         { key: 'minDrift', label: 'Drift erst ab Tempo', min: 0, max: 150, step: 5, def: 45, unit: 'km/h', dec: 0,
           hint: 'Darunter wird nie gedriftet, auch nicht mit der Taste.' },
         { key: 'driftAngle', label: 'Driftwinkel', min: 0, max: 60, step: 1, def: 22, unit: '°', dec: 0,

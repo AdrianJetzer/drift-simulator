@@ -140,6 +140,9 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
 - Die Drift-Taste rastet die Seite ein, auf die der Stick selbst zeigt (`inp.steer`), nicht die der geglätteten Lenkung.
   Steht der Stick beim Drücken in der Mitte, wartet sie, bis er eine Seite zeigt. Sonst rastete kurz nach einem Drift
   die alte Seite ein.
+- Drift-Haltezeit (`driftHold`, Regler, Wunsch des Benutzers mit Standard 0.25 s): Der automatische Drift beginnt erst, wenn
+  die Querbeschleunigung so lange zur selben Seite reicht (`holdT`). Nicht mit der Drift-Taste, nicht beim Seitenwechsel
+  und nicht kurz nach einem Drift (`dk` > 0.5).
 - Drift-Ende: Im automatischen Drift wechselt die Seite nur, wenn auf der neuen Seite weitergedriftet wird
   (Querbeschleunigung mindestens `driftG / 2`). Nach dem Drift klingt der Grundwinkel `off` nur noch ab, und steht
   die Karosserie beim Ende noch nicht so quer wie `off`, gilt der echte Winkel. Ohne das sprang die Fahrtrichtung
@@ -718,7 +721,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=86 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=87 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

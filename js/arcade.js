@@ -24,7 +24,7 @@
   function createCar() {
     return {
       theta: 0, s: 0, omega: 0, steerS: 0, dk: 0, off: 0,
-      drift: false, driftHeld: false, driftDir: 1, exitT: 0, swT: 0,
+      drift: false, driftHeld: false, driftDir: 1, exitT: 0, swT: 0, holdT: 0,
       charge: 0, level: 0, boostT: 0, boostMax: 1, boostLevel: 0, hopT: 0
     };
   }
@@ -56,6 +56,7 @@
       driftG: p.driftG,
       autoDrift: p.driftG < 7.95,
       minDrift: p.minDrift / 3.6,
+      driftHold: p.driftHold === undefined ? 0.25 : p.driftHold,
       driftAngle: p.driftAngle * RAD,
       gripDrift: p.gripDrift,
       maxAngle: p.maxAngle * RAD,
@@ -109,10 +110,15 @@
     const swLen = SWITCH_IN * P.driftSwitch;             // zweiter Teil des Seitenwechsels: aus der Geraden in den neuen Drift
     let wantSwitch = false;                              // Stick verlangt einen Drift zur anderen Seite
     if (!c.drift) {
-      const auto = P.autoDrift && latCmd > P.driftG;
+      // Haltezeit: Die Querbeschleunigung muss P.driftHold Sekunden lang zur selben Seite reichen. Kurz nach einem Drift
+      // (dk noch über 0.5) entfällt sie, damit Drift an Drift ohne Grip-Phase dazwischen geht.
+      const wants = P.autoDrift && latCmd > P.driftG && s > P.minDrift, side = st < 0 ? 1 : -1;
+      c.holdT = wants ? (side === c.holdSide ? c.holdT : 0) + dt : 0;
+      c.holdSide = side;
+      const auto = wants && (c.holdT >= P.driftHold || c.dk > 0.5);
       if (s > P.minDrift && Math.abs(st) > 0.2 && (hold || auto)) {
         c.drift = true; c.driftHeld = hold; c.driftDir = hold ? rawSide : (st < 0 ? 1 : -1);
-        c.charge = 0; c.level = 0; c.exitT = 0; c.caught = false;
+        c.charge = 0; c.level = 0; c.exitT = 0; c.caught = false; c.holdT = 0;
         if (hold) c.hopT = HOP;
       }
     } else if (c.driftHeld) {
