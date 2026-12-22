@@ -163,7 +163,7 @@
   body.touch { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   body.touch #stage { touch-action: none; }
   body.touch #touchUI { display: block; }
-  body.touch #teleCard { display: none; }
+  body.touch #teleCard, body.touch #btnPanel { display: none; }   /* auf dem Handy keine Einstellungen (Wunsch des Benutzers) */
   body.touch #hudSpeedCard { transform: scale(0.78); transform-origin: top left; left: calc(10px + env(safe-area-inset-left)); top: 10px; }
   body.touch #stageButtons { gap: 5px; right: calc(10px + env(safe-area-inset-right)); top: 10px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
   body.touch #stageButtons button { font-size: 11px; padding: 6px 8px; }
@@ -245,7 +245,6 @@
     </div>
 
     <div id="stageButtons">
-      <button id="btnReset" title="Auto zurück an den Start (R)">Zurück zum Start</button>
       <button id="btnTrack" title="Strecke wechseln (T): Rundkurs, Sprungkurs, Achterbahn, Testfläche">Strecke: Rundkurs</button>
       <button id="btnCam" title="Kamera wechseln (C): von oben, von hinten, Übersicht">Kamera: von oben</button>
       <button id="btnSound" title="Ton ein-/ausschalten (M)">Ton: an</button>
@@ -293,9 +292,8 @@
           <tr><td>Gas</td><td>R2</td></tr>
           <tr><td>Bremse / Rückwärts</td><td>L2</td></tr>
           <tr><td>Handbremse (nur Simulation)</td><td>✕ oder R1 · <kbd>Shift</kbd></td></tr>
-          <tr><td>Power-Up benutzen: Rakete oder Lenkrakete abfeuern, Schild einschalten, Minen abwerfen (Power-Ups gibt es auf den blinkenden Platten)</td><td>□ · <kbd>Leertaste</kbd></td></tr>
+          <tr><td>Power-Up benutzen: 3 Raketen (nacheinander) oder Lenkrakete abfeuern, Schild einschalten, Minen abwerfen (Power-Ups gibt es auf den blinkenden Platten)</td><td>□ · <kbd>Leertaste</kbd></td></tr>
           <tr><td>Kamera wechseln (von oben, von hinten, Übersicht)</td><td>△ · Taste <kbd>C</kbd></td></tr>
-          <tr><td>Zurück zum Start</td><td>Options · Taste <kbd>R</kbd></td></tr>
           <tr><td>Strecke wechseln (Rundkurs, Sprungkurs, Achterbahn, Testfläche)</td><td>Share · Taste <kbd>T</kbd></td></tr>
           <tr><td>Ton an/aus</td><td>Taste <kbd>M</kbd></td></tr>
           <tr><td>Vollbild ein/aus</td><td><kbd>F</kbd></td></tr>
@@ -334,14 +332,14 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=93"></script>
-<script src="js/physics.js?v=93"></script>
-<script src="js/arcade.js?v=93"></script>
-<script src="js/track.js?v=93"></script>
-<script src="js/audio.js?v=93"></script>
-<script src="js/billboards.js?v=93"></script>
-<script src="js/glb.js?v=93"></script>
-<script src="js/cars.js?v=93"></script>
-<script src="js/main.js?v=93"></script>
+<script src="js/params.js?v=96"></script>
+<script src="js/physics.js?v=96"></script>
+<script src="js/arcade.js?v=96"></script>
+<script src="js/track.js?v=96"></script>
+<script src="js/audio.js?v=96"></script>
+<script src="js/billboards.js?v=96"></script>
+<script src="js/glb.js?v=96"></script>
+<script src="js/cars.js?v=96"></script>
+<script src="js/main.js?v=96"></script>
 </body>
 </html>

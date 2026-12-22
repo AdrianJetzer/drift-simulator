@@ -28,7 +28,6 @@ sobald eine Taste daran gedrückt wird.
 | Handbremse (nur Simulation) | ✕ oder R1 | Shift |
 | Rakete abfeuern | □ | Leertaste |
 | Kamera wechseln | △ | C |
-| Zurück zum Start | Options | R |
 | Strecke wechseln | Share | T |
 | Ton an/aus | | M |
 | Vollbild ein/aus | | F |

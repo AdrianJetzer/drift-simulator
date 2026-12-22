@@ -329,6 +329,8 @@ Autos abzuknallen. Die Rakete explodiert beim Kontakt mit anderen Objekten, z.B.
   (Marschflugkörper). Schritte von höchstens 0.5 m, damit sie nicht durch die Leitplanke tunnelt. Explodiert an der
   Leitplanke (seitlich über dem Rand und tiefer als 85 cm über der Fahrbahn, Leitplanken sind 80 cm hoch), am Boden
   (Rampe, Hang), weit neben der Strecke, an einem Ziel oder nach 6 s.
+- Ein Druck feuert alle drei nacheinander, alle 0.5 s eine (`salvo`, `salvoStep`, Wunsch des Benutzers, «gleich wie Mine»).
+  Jede fliegt dorthin, wohin das Auto beim Abschuss zeigt. Wird man getroffen, sind die übrigen weg.
 - Raketen gibt es erst auf den Raketen-Platten (siehe unten). Ohne Vorrat klickt es nur, und oben erscheint ein Hinweis.
 - Ziele für später: `missileTargets` (in `DS.app.missileTargets`), Einträge `{ x, y, z, r, onHit(m), onBlast(x, y, z) }`.
   `onHit` bei Treffer, `onBlast` für alles im Umkreis von 8 m um eine Explosion. Noch leer.
@@ -395,7 +397,7 @@ Auf die Frage «erkennst du, wenn das Game auf einem Handy läuft? Kannst du ein
   (Wunsch: «den Drift Button will ich nicht, den Bremsen Button will ich nicht (macht alles einfacher für den moment)»),
   die Knöpfe stehen noch im HTML. Gas weg bremst von selbst, rückwärts fahren geht auf dem Handy so nicht. Pointer Events mit
   Capture, jedes Feld folgt seinem Finger, mehrere gleichzeitig. `readInput()` mischt `touch` wie Tastatur und Controller.
-- Layout mit `body.touch`: Anzeige mit Gas, Bremse, Lenkung (`#teleCard`) aus, Tempo-Karte kleiner, Knöpfe oben kleiner,
+- Layout mit `body.touch`: Knopf «Einstellungen» aus (Wunsch des Benutzers, damit ist dort auch das Namensfeld nicht erreichbar), Anzeige mit Gas, Bremse, Lenkung (`#teleCard`) aus, Tempo-Karte kleiner, Knöpfe oben kleiner,
   Ränder der Kamera-Aussparung (`env(safe-area-inset-…)`). Kein Zoomen und Scrollen (`viewport`, `touch-action`).
   Hochkant: Hinweis «Handy quer halten», spielbar bleibt es.
 - Ton startet mit der ersten Berührung (`pointerdown` in `audio.js`).
@@ -455,7 +457,9 @@ Rennen / die in der Lobby dürfen jetzt mitfahren».
 - Anzeige: Lobby als grosser Dialog in der Mitte (`#raceLobby`, eine Zeile in der Leiste war ihm zu unauffällig),
   sonst Leiste unten (Runde, Platz, Restzeit), Countdown gross, Rangliste links (nicht auf dem Handy und unter 760 px
   Höhe), Ergebnis in der Mitte. Platz aus Runden und Weg (`myProg`, geht als 15. Wert in der Lage mit, Merker 16 = im Ziel).
-- Ohne Online-Dienst fährt man frei wie vorher. Zurück zum Start geht im Rennen, die angefangene Runde ist dann verloren.
+- Ohne Online-Dienst fährt man frei wie vorher.
+- «Zurück zum Start» (Knopf, Taste R, Options) hat der Benutzer entfernen lassen. `resetCar()` braucht das Spiel selbst
+  weiter (Startaufstellung, Streckenwechsel), zum Prüfen `DS.app.reset()`.
 - Geprüft: Dienst mit fünf künstlichen Fahrern (13 Fälle), Spiel lokal mit zwei künstlichen Fahrern: Countdown, drei Runden
   mit Autopilot im Zeitraffer, Ziel, Zuschauen, Ergebnis, Einstieg mitten im Rennen, Abbruch der Verbindung,
   Streckenwechsel, Handy-Grösse. Nicht mit echten Fahrern.
@@ -737,7 +741,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=93 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=96 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

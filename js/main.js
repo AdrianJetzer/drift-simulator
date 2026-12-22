@@ -2310,8 +2310,22 @@
     mines.slice().forEach(function (m) { if (!onlyOwn || m.owner === myId) removeMine(m, false); });
   }
 
+  /* Ein Druck feuert alle Raketen des Vorrats, alle SALVO_GAP Sekunden eine (Wunsch: «bei einem Button Press werden gleich
+   * alle drei abgefeuert, auch mit 0.5s Pause, gleich wie Mine»). Jede fliegt dorthin, wohin das Auto dann zeigt. */
+  const SALVO_GAP = 0.5, salvo = { on: false, wait: 0 };
+  function salvoStep(dt) {
+    if (!salvo.on) return;
+    if (ammo <= 0) { salvo.on = false; return; }
+    if (wreck.t > 0 || raceOut()) { ammo = 0; salvo.on = false; return; }   // getroffen oder Rennen vorbei: der Rest ist weg
+    salvo.wait -= dt;
+    if (salvo.wait > 0) return;
+    fireCool = 0;
+    if (fireMissile()) salvo.wait = SALVO_GAP;
+    if (ammo <= 0) salvo.on = false;
+  }
   function updateMissiles(dt) {
     fireCool = Math.max(0, fireCool - dt);
+    salvoStep(dt);
     const hw = track.width / 2;
     for (let i = missiles.length - 1; i >= 0; i--) {
       const m = missiles[i], c = Math.cos(m.dir), s = Math.sin(m.dir);
@@ -2542,8 +2556,7 @@
       return;
     }
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
-    if (e.code === 'KeyR') userReset();
-    else if (e.code === 'KeyT') setTrack(ui.track + 1);
+    if (e.code === 'KeyT') setTrack(ui.track + 1);
     else if (e.code === 'KeyC') toggleCam();
     else if (e.code === 'KeyH') togglePanel();
     else if (e.code === 'KeyF') toggleFull();
@@ -2655,7 +2668,6 @@
       }
       if (edge(3)) toggleCam();
       if (edge(2)) wantFire = true;                 // □: Rakete
-      if (edge(9)) userReset();
       if (edge(8)) setTrack(ui.track + 1);
 
       if (ui.rumble && !(race.on && race.watch) && g.vibrationActuator && g.vibrationActuator.playEffect && now - pad.lastRumble > 90) {
@@ -2834,7 +2846,6 @@
     });
     $('btnDefaults').addEventListener('click', function () { applyPreset(0); });
     $('btnCopy').addEventListener('click', copyParams);
-    $('btnReset').addEventListener('click', userReset);
     $('btnCam').addEventListener('click', toggleCam);
     $('btnTrack').addEventListener('click', function () { setTrack(ui.track + 1); $('btnTrack').blur(); });
     updateTrackButton();
@@ -3912,7 +3923,8 @@
       DS.Audio.shield(1); flash('Schild an!'); hud.ammoGot = true;
       return;
     }
-    fireMissile();
+    if (salvo.on) return;                           // Raketen gehen noch los
+    if (ammo > 0) { salvo.on = true; salvo.wait = 0; } else fireMissile();   // ohne Vorrat: nur das Klicken und der Hinweis
   }
 
   // ------------------------------------------------------------------ Online
@@ -4097,7 +4109,6 @@
   }
   const raceFrozen = function () { return race.on && race.phase === 'count' && !race.watch; };
   const raceOut = function () { return race.on && (race.watch || race.done || race.phase !== 'race'); };   // keine Waffen, Treffer, Stösse
-  function userReset() { if (!raceFrozen() && !(race.on && race.watch)) resetCar(); }
   function raceLap() {                               // Ziellinie nach einer ganzen Runde
     if (!race.on || race.phase !== 'race' || race.watch || race.done) return;
     race.laps++;
@@ -4473,7 +4484,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, ranking: ranking, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, ranking: ranking, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };
