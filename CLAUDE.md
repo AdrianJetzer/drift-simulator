@@ -170,7 +170,7 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
 
 ## Strecken (`js/track.js`)
 
-Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.5 m:
+Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.5 m, dazu die Testfläche (4.):
 
 1. **Rundkurs**: Catmull-Rom durch Kontrollpunkte, rund 1600 m, mit Rally-Abschnitt im Sumpf, Steinfeld und Furt
    (siehe unten). Flach bis auf die zwei Dämme der Furt und den Ziel-Kicker, darum gilt `hasHeight` auch hier.
@@ -200,7 +200,13 @@ Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.
      der zweiten auf und verliert Tempo (bis 30 %, in `vertical()`).
    - Haarnadel rechts (Radius 45 m), Sprung über den Wassergraben (Lücke 22 m)
 
-   Die Grundhöhe steht als Stützpunkte `[Weg, Höhe]` in `hills`, dazwischen weiche Übergänge.
+4. **Testfläche** (Wunsch: «mega einfach, ich will einfach eine ganz grosse fläche, zum rumfahren und Fahrverhalten
+   testen»): leere, flache Scheibe mit 800 m Durchmesser (`testArea`, `track.area` = Radius). Trick: Die Mittellinie ist
+   ein Kreis mit Radius 200 m, die halbe Breite auch 200 m, so rechnet alles wie auf jeder Strecke. Leitplanke nur aussen.
+   `buildArea()`: Linien alle 20 m (alle 100 m kräftiger), gelbe Kreise mit 25, 50 und 100 m Radius um die Mitte. Keine
+   Pfützen, Platten und Runden. Online fährt man dort frei, ohne Rennen (`FREE_TRACK` in `relay.js`).
+
+   Zur Achterbahn: Die Grundhöhe steht als Stützpunkte `[Weg, Höhe]` in `hills`, dazwischen weiche Übergänge.
    `crest: true` schaltet für diese Strecke das Abheben an Kuppen und das Gefälle ein (siehe unten).
    Die Gerade auf der Brücke (`p.line(69.0136)`) schliesst die Strecke in Nord-Süd-Richtung. Wer Längen ändert,
    muss sie neu abgleichen (`closeError`), `close()` gleicht nur Ost-West aus.
@@ -701,7 +707,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=83 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=84 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

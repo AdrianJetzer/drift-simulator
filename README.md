@@ -48,6 +48,7 @@ sobald eine Taste daran gedrückt wird.
 - **Ziel-Kicker** auf dem Rundkurs: Sprung über die Ziellinie, auf der Kante liegt dichter Nebel, man springt blind.
 - **Handy und Tablet**: Touch-Steuerung schaltet sich von selbst ein (Lenk-Stick links, Gas und Power-Up rechts), am besten quer halten.
 - **Explosionen**: jede Waffe hat ihre eigene, mit viel Bass, Druckwelle und Zeitlupe beim eigenen Tod. Knopf «Explosionen vorführen» im Panel.
+- **Testfläche**: vierte Strecke, eine leere Fläche mit 800 m Durchmesser zum freien Fahren, ohne Rennen.
 - **Online-Rennen**: 3 Runden, höchstens 3 Minuten, dann startet das nächste. Wer mitten im Rennen kommt, schaut aus der Lobby zu und fährt beim nächsten mit.
 - **Online-Modus**: Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit (Name im Panel). Autos prallen voneinander ab, Raketen treffen andere Autos: Das getroffene explodiert und steht kurz darauf wieder auf der Strecke. Online-Dienst: `deploy/server/relay/relay.js`, lokal mit `node deploy/server/relay/relay.js`.
 - **Raketenwerfer**: Leertaste oder □ feuert eine Cruise-Missile, die an der Leitplanke explodiert. Power-Ups gibt es auf rund zehn farbig blinkenden Platten je Strecke: zufällig 3 Raketen, ein Schild (wehrt 8 s lang Raketen ab, mit der Leertaste einschalten) eine Lenkrakete (fliegt die Strecke ab und jagt das nächste Auto vor ihr, allein trifft sie einen selbst) oder 3 Minen (fallen hinten raus, explodieren bei Berührung oder nach 5 s). Man trägt nur eines.

@@ -15,7 +15,8 @@ const crypto = require('crypto');
 
 const PORT = +process.env.PORT || 8378;
 const ORIGINS = (process.env.ORIGINS || 'http://localhost:8377,http://127.0.0.1:8377').split(',').map(function (s) { return s.trim(); });
-const TRACKS = 3, MAX_TRACK = 16, MAX_ALL = 64;
+const TRACKS = 4, FREE_TRACK = 3, MAX_TRACK = 16, MAX_ALL = 64;
+// FREE_TRACK: Testfläche, dort wird frei gefahren, ohne Rennen
 const MAX_MSG = 700;                 // Bytes je Meldung
 const RATE = 40, BURST = 80;         // Meldungen je Sekunde und Vorrat
 const COLORS = 12;
@@ -157,6 +158,7 @@ function endRace(room) {
 function raceTick() {
   const now = Date.now();
   rooms.forEach(function (room) {
+    if (room.track === FREE_TRACK) return;
     if (room.phase === 'idle') { if (members(room).length) startCountdown(room); return; }
     if (!room.racers.size && room.phase !== 'result') { startCountdown(room); return; }   // alle Fahrer weg: die Lobby ist dran
     if (room.phase === 'count' && now >= room.end) {
@@ -170,7 +172,7 @@ function raceTick() {
 }
 setInterval(raceTick, 100);
 function raceJoin(c) {
-  if (!c.race || c.track < 0) return;
+  if (!c.race || c.track < 0 || c.track === FREE_TRACK) return;
   const room = rooms[c.track];
   c.prog = 0;
   if (room.phase === 'count') room.racers.set(c.id, { laps: 0, ms: 0 });
@@ -192,7 +194,7 @@ function raceLap(c, m) {
   if (q.laps >= LAPS) q.ms = typeof m.ms === 'number' && Math.abs(m.ms - past) < 2500 ? Math.max(1, Math.round(m.ms)) : past;
   tellRace(room);
 }
-function mayDrive(c) { return !c.race || (c.track >= 0 && rooms[c.track].racers.has(c.id)); }   // aus der Lobby kommt nichts auf die Strecke
+function mayDrive(c) { return !c.race || c.track === FREE_TRACK || (c.track >= 0 && rooms[c.track].racers.has(c.id)); }   // aus der Lobby kommt nichts auf die Strecke
 
 function join(c, track) {
   if (c.track >= 0) toPeers(c, JSON.stringify({ t: 'bye', i: c.id }));

@@ -248,12 +248,46 @@
   let boardSpots = [];
   const loopMats = [];             // Materialien des Loopings: von oben gesehen wird er durchsichtig, solange das Auto darin fährt
   const spanMats = [];             // ebenso die Brücke, solange das Auto darunter durchfährt
+  /* Testfläche: Asphaltscheibe mit Linien alle 20 m (alle 100 m kräftiger), damit man Tempo und Rutschen sieht, und drei
+   * gelben Kreisen (Radius 25, 50, 100 m) um die Mitte für gleichmässige Kurven und Drifts. */
+  function buildArea() {
+    const R = track.area, geo = new THREE.CircleGeometry(R, 200), uv = geo.attributes.uv, p = geo.attributes.position;
+    for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / 12, p.getY(k) / 12);
+    const disc = new THREE.Mesh(geo.rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: noiseTexture('#5f646b', 0.14, 256, 30, 5) }));
+    disc.position.y = 0.02; disc.receiveShadow = true;
+    world.add(disc);
+    const lines = function (color, opacity, y, fill) {
+      const pos = [], g = new THREE.BufferGeometry();
+      fill(function (a, b, c, d) { [a, b, c, a, c, d].forEach(function (q) { pos.push(q[0], y, -q[1]); }); });
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: color, transparent: opacity < 1, opacity: opacity, depthWrite: false, side: THREE.DoubleSide }));
+      m.receiveShadow = true; world.add(m);
+    };
+    const grid = function (big) { return function (quad) {
+      for (let v = -R + 20; v < R; v += 20) {
+        if ((v % 100 === 0) !== big) continue;
+        const h = Math.sqrt(R * R - v * v) - 1, w = big ? 0.25 : 0.12;
+        quad([v - w, -h], [v + w, -h], [v + w, h], [v - w, h]);
+        quad([-h, v - w], [h, v - w], [h, v + w], [-h, v + w]);
+      }
+    }; };
+    lines(0xe8e8e4, 0.35, 0.03, grid(false));
+    lines(0xf2f2ee, 0.8, 0.035, grid(true));
+    lines(0xffb400, 1, 0.04, function (quad) {
+      [25, 50, 100].forEach(function (r) {
+        const n = 160, at = function (k, d) { const a = k / n * Math.PI * 2; return [(r + d) * Math.cos(a), (r + d) * Math.sin(a)]; };
+        for (let k = 0; k < n; k++) quad(at(k, -0.2), at(k, 0.2), at(k + 1, 0.2), at(k + 1, -0.2));
+      });
+    });
+  }
+
   function buildWorld() {
   clearWorld();
   loopMats.length = 0; spanMats.length = 0;
 
   // --- Strecke
-  (function () {
+  if (track.area) buildArea();
+  else (function () {
     const hw = track.width / 2;
     const asphalt = new THREE.MeshLambertMaterial({ map: noiseTexture('#5f646b', 0.14, 256, 30, 5) });
     ribbon(hw, -hw, 0.02, asphalt, null, null, 12);
@@ -327,7 +361,7 @@
       for (let k = 0; k < 6; k++) { pos.push(v[k][0], v[k][1], v[k][2]); col.push(cl[0] * f, cl[1] * f, cl[2] * f); }
     };
     const floor = function (p) { return [p[0], 0, p[2]]; };
-    [1, -1].forEach(function (side) {
+    (track.area ? [-1] : [1, -1]).forEach(function (side) {   // Testfläche: nur aussen
       const o0 = side * hw, o1 = side * (hw + T);
       for (let i = 0; i < N; i++) {
         if (track.loopAt[i] || track.span[i]) continue;   // Looping und Brücke haben eigene Leitplanken
@@ -582,8 +616,7 @@
   buildFord();
   buildRocks();
   if (LIGHT_SHOW) buildLightShow();
-  buildPuddles();
-  buildPads();
+  if (!track.area) { buildPuddles(); buildPads(); } else { puddles = []; pads = []; }   // Testfläche: leer
   buildFogBank();
   }
 
@@ -2414,7 +2447,7 @@
       let kh = cam.z + 0.6 + dist * 0.34;
       if (track.hasHeight) {                                       // nicht in die Steilwand oder eine Rampe eintauchen
         track.surface(kx, ky, camSurf, car.z);
-        if (Math.abs(camSurf.lat) <= WALL + 0.5) kh = Math.max(kh, camSurf.h + 1.5);
+        if (Math.abs(camSurf.lat) <= track.width / 2 + 0.5) kh = Math.max(kh, camSurf.h + 1.5);
       }
       camP.set(kx, kh, -ky);
       camT.set(car.x + cx * dist * 0.55, 1.0 + 0.5 * (car.z + cam.z), -(car.y + cy * dist * 0.55));
@@ -2882,6 +2915,12 @@
     const Y = function (y) { return H - oy - (y - bb.minY) * s; };
     miniBg.width = W; miniBg.height = H;
     const g = miniBg.getContext('2d');
+    if (track.area) {                              // Testfläche: Scheibe mit den drei Kreisen
+      const ring = function (r) { g.beginPath(); g.arc(X(0), Y(0), r * s, 0, Math.PI * 2); };
+      ring(track.area); g.fillStyle = '#30353c'; g.fill(); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = dpr; g.stroke();
+      g.strokeStyle = 'rgba(255,180,0,0.6)'; [25, 50, 100].forEach(function (r) { ring(r); g.stroke(); });
+      return { X: X, Y: Y };
+    }
     g.lineJoin = 'round'; g.beginPath();
     for (let i = 0; i < track.N; i++) { if (i) g.lineTo(X(track.px[i]), Y(track.py[i])); else g.moveTo(X(track.px[i]), Y(track.py[i])); }
     g.closePath();
@@ -3300,7 +3339,6 @@
 
   /* Leitplanken: sechs Punkte der Karosserie dürfen den Streckenrand nicht überschreiten.
    * Das Auto wird zurückgeschoben, verliert das Tempo in Richtung Planke und dreht sich parallel dazu. */
-  const WALL = TRACK_WIDTH / 2;
   const BODY = [[2.15, 1.0], [2.15, -1.0], [-2.15, 1.0], [-2.15, -1.0], [0, 1.0], [0, -1.0]];
   const nearB = { dist: 0, idx: 0, nx: 0, ny: 0 };
   const C_SPARK = [1, 0.8, 0.35];
@@ -3308,14 +3346,14 @@
   function collideWalls() {
     if (car.air) return;                              // im Flug begrenzt nichts: wer neben die Strecke fliegt, landet auf der Wiese
     track.nearest(car.x, car.y, nearB, car.z);        // car.z: an der Kreuzung gilt die Fahrbahn auf der eigenen Höhe
-    if (nearB.dist < WALL - 2.6) return;
+    if (nearB.dist < track.width / 2 - 2.6) return;
     const arcade = ui.mode === 'arcade';
     for (let k = 0; k < BODY.length; k++) {
       const cos = Math.cos(car.psi), sin = Math.sin(car.psi);
       const rx = BODY[k][0] * cos - BODY[k][1] * sin, ry = BODY[k][0] * sin + BODY[k][1] * cos;
       const wx = car.x + rx, wy = car.y + ry;
       track.nearest(wx, wy, nearB, car.z);
-      const pen = nearB.dist - WALL;
+      const pen = nearB.dist - track.width / 2;
       if (pen <= 0) continue;
       const nx = nearB.nx, ny = nearB.ny;                // zeigt von der Strecke weg
       car.x -= nx * pen; car.y -= ny * pen;
@@ -3401,7 +3439,8 @@
     const N = track.N, idx = near.idx;
     if (!lap.running && car.speed > 0.5 && !(race.on && race.watch)) lap.running = true;
     if (lap.running) lap.time += fdt;
-    if (near.dist < track.width && !(race.on && race.watch)) {
+    if (track.area) { lap.running = false; lap.time = 0; }        // Testfläche: keine Runden
+    else if (near.dist < track.width && !(race.on && race.watch)) {
       if (idx > N * 0.4 && idx < N * 0.6) lap.mid = true;
       if (lap.prevIdx > N * 0.9 && idx < N * 0.1 && lap.mid) {
         lap.last = lap.time;

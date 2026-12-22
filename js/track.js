@@ -220,10 +220,21 @@
       bankAngle: 50, bankRadius: 55, closeError: err };
   }
 
+  /* Testfläche: eine leere, flache Kreisfläche. Mittellinie ist ein Kreis mit Radius AREA_R, die halbe Breite ist gleich
+   * gross. So reicht die «Strasse» innen genau bis zum Mittelpunkt und aussen bis 2 · AREA_R: eine volle Scheibe,
+   * nur der äussere Rand hat eine Leitplanke, und alles andere rechnet wie auf jeder Strecke. */
+  const AREA_R = 200;
+  function testArea() {
+    const dense = [];
+    for (let k = 0; k < 720; k++) { const a = k / 720 * Math.PI * 2 - Math.PI / 2; dense.push([AREA_R * Math.cos(a), AREA_R * Math.sin(a)]); }
+    return { dense: dense, jumps: [], banks: [], area: 2 * AREA_R, width: 2 * AREA_R };
+  }
+
   const TRACKS = [
     { name: 'Rundkurs', make: classic },
     { name: 'Sprungkurs', make: stunt },
-    { name: 'Achterbahn', make: coaster }
+    { name: 'Achterbahn', make: coaster },
+    { name: 'Testfläche', make: testArea }
   ];
 
   // ------------------------------------------------------------------ Aufbau
@@ -231,6 +242,7 @@
     width = width || 12; spacing = spacing || 1.5;
     const def = TRACKS[which] || TRACKS[0];
     const made = def.make(), dense = made.dense;
+    width = made.width || width;
     // Bogenlänge und gleichmässige Neuabtastung
     const m = dense.length, cum = [0];
     for (let i = 1; i <= m; i++) {
@@ -268,6 +280,8 @@
       minX = Math.min(minX, px[i]); maxX = Math.max(maxX, px[i]);
       minY = Math.min(minY, py[i]); maxY = Math.max(maxY, py[i]);
     }
+
+    if (made.area) { minX = minY = -made.area; maxX = maxY = made.area; }   // Testfläche: ganze Scheibe
 
     // ---------------- Höhenprofil
     // Abschnitt i reicht von Stützpunkt i bis i+1. hA/hB = Höhe am Anfang/Ende des Abschnitts
@@ -442,6 +456,7 @@
       gap: gap, bank: bank, dirt: dirt, ford: ford, fordLevel: fordLevel, rock: rock, jumps: jumps, loops: loops, loopAt: loopAt, span: span, crossings: crossings, bankHeight: BANK_H, bankSlope: BANK_SLOPE, bankCurv: 1 / (made.bankRadius || 55), closeError: made.closeError || 0,
       hasHeight: jumps.length > 0 || made.banks.length > 0 || hills.length > 0 || loops.length > 0,
       high: hills.length > 0 || loops.length > 0,       // echte Höhenunterschiede: die Kamera von oben fährt mit
+      area: made.area || 0,                             // Testfläche: Radius der Scheibe um (0, 0), sonst 0
       crest: !!made.crest,                              // Kuppen heben das Auto ab, Gefälle beschleunigt
       /* Abstand eines Punkts zur Mittellinie, Index des nächsten Stützpunkts und Richtung nach aussen.
        * seg/t: Abschnitt und Lage darin (0..1). z = Höhe des Punkts: an einer Kreuzung gilt damit die Fahrbahn
