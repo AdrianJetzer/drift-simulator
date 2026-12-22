@@ -303,6 +303,26 @@
           g.gain.exponentialRampToValueAtTime(0.0008, t + 0.7);
           chain(s, f, g, fx); s.start(t, Math.random()); s.stop(t + 0.75);
         },
+        /* Schild an (on = 1): aufsteigendes, schimmerndes Summen; aus (on = 0): fällt ab */
+        shield: function (on) {
+          const t = ctx.currentTime, up = on > 0.5;
+          [1, 1.5, 2.01].forEach(function (k, i) {
+            const o = ctx.createOscillator(), g = gain(0);
+            o.type = i === 0 ? 'sawtooth' : 'sine';
+            o.frequency.setValueAtTime((up ? 180 : 520) * k, t);
+            o.frequency.exponentialRampToValueAtTime((up ? 620 : 140) * k, t + (up ? 0.45 : 0.6));
+            g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(i === 0 ? 0.12 : 0.22, t + 0.05);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + (up ? 0.8 : 0.7));
+            chain(o, filter('lowpass', 2600, 0.8), g, fx); o.start(t); o.stop(t + 0.85);
+          });
+          if (up) {
+            const s = ctx.createBufferSource(); s.buffer = white; s.loop = true;
+            const f = filter('bandpass', 5200, 2), g = gain(0);
+            g.gain.setValueAtTime(0.0008, t + 0.1); g.gain.exponentialRampToValueAtTime(0.2, t + 0.3);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.9);
+            chain(s, f, g, fx); s.start(t, Math.random()); s.stop(t + 0.95);
+          }
+        },
         /* Feuern ohne Raketen: trockenes Klicken */
         empty: function () {
           const t = ctx.currentTime, o = ctx.createOscillator(), g = gain(0);
@@ -447,6 +467,7 @@
     },
     launch: function (a) { if (graph && ctx.state === 'running') graph.launch(clamp(a, 0.1, 1)); },
     pickup: function () { if (graph && ctx.state === 'running') graph.pickup(); },
+    shield: function (on) { if (graph && ctx.state === 'running') graph.shield(on); },
     empty: function () { if (graph && ctx.state === 'running') graph.empty(); },
     boom: function (a) {
       if (!graph || ctx.state !== 'running') return;

@@ -46,7 +46,7 @@ sobald eine Taste daran gedrückt wird.
 - **Start**: Jedes Spiel beginnt auf dem Rundkurs in der Sicht von hinten.
 - **Ziel-Kicker** auf dem Rundkurs: Sprung über die Ziellinie mitten durch die Laser der Lichtshow.
 - **Online-Modus**: Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit (Name im Panel). Autos prallen voneinander ab, Raketen treffen andere Autos: Das getroffene explodiert und steht kurz darauf wieder auf der Strecke. Online-Dienst: `deploy/server/relay/relay.js`, lokal mit `node deploy/server/relay/relay.js`.
-- **Raketenwerfer**: Leertaste oder □ feuert eine Cruise-Missile, die an der Leitplanke explodiert. Raketen gibt es auf rund zehn farbig blinkenden Platten je Strecke, jede gibt 3 (höchstens 9).
+- **Raketenwerfer**: Leertaste oder □ feuert eine Cruise-Missile, die an der Leitplanke explodiert. Power-Ups gibt es auf rund zehn farbig blinkenden Platten je Strecke: zufällig 3 Raketen oder ein Schild (wehrt 8 s lang Raketen ab, mit der Leertaste einschalten). Man trägt nur eines.
 - **Lichtshow** an Start und Ziel: je Seite sechs Scanner mit Lichtkegeln und Lasern, Farben und Muster wechseln.
 - **Federung**: Die Karosserie federt auf Rampen ein und wippt nach der Landung nach.
 - **Rally-Abschnitt im Sumpf** auf dem Rundkurs: vier enge Haarnadeln im Schlamm, ohne Reifenquietschen, das Auto wird

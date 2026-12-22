@@ -319,7 +319,10 @@ Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen
   explodiert (`carBoom`: zwei Explosionen, Karosserieteile in seiner Farbe), steht `WRECK.t` = 2.2 s als Wrack
   (Auto unsichtbar, keine Fahrt), dann an derselben Stelle wieder auf der Strecke, still (vor einer Rampe 70 m davor),
   und ist `WRECK.shield` = 2.5 s geschützt: blinkt, wird nicht getroffen, prallt nicht ab. Meldungen «Treffer: Name!»
-  und «Getroffen von Name!». Wrack und Schutz gehen als Merker in der Lage mit (Bit 2 und 4, Bit 1 = Bremslicht).
+  und «Getroffen von Name!». Wrack und Schutz gehen als Merker in der Lage mit (Bit 2 und 4, Bit 1 = Bremslicht,
+  Bit 8 = Schild). Bei den anderen bleibt ein getroffenes Auto mindestens `WRECK.t` weg und erscheint erst wieder, wenn
+  sein Spiel sich nach dem Neustart meldet (`downSince`). Vorher tauchte es nach 1.5 s an der alten Stelle wieder auf,
+  wenn sein Tab im Hintergrund lag und nichts schickte (der Benutzer: «der respawn kommt sofort»).
 - Zusammenstoss (`collideCars()` in `substep()` nach den Leitplanken): jedes Auto als zwei Kreise (vorn und hinten,
   Radius 1.05 m). Jedes Spiel schiebt nur das eigene Auto heraus und tauscht den Schwung wie zwei gleich schwere Autos
   (Abprall 0.35). Die andere Hälfte des Schubs bekommt das fremde Auto hier sofort als Versatz (`kvx`, `ox`, klingt in
@@ -347,9 +350,29 @@ mal links, mal rechts. Aber immer gleich.»
 - Aussehen: dunkle Grundplatte 3.8 m, leuchtende Fläche mit Rahmen und drei Pfeilen in Fahrtrichtung (Canvas-Textur),
   farbiger Schein am Boden und eine 5 m hohe Lichtsäule (beide additiv, Ebene 1). Die Farbe läuft durch, kurze helle Pulse.
   Auf der Minikarte als farbige Punkte, erloschen grau.
-- `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt 3 Raketen, höchstens 9 (`PAD`). Die Platte
-  erlischt für 1 s, danach leuchtet sie kurz auf. Dazu Funken (`padSparks`), Meldung «+3 Raketen», Ton
-  (`DS.Audio.pickup`, Töne aufwärts mit Glitzern), kurze Vibration. Anzeige «Raketen» im HUD (`hudAmmo`).
+- `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt zufällig (je zur Hälfte) 3 Raketen oder
+  ein Schild (Wunsch: «Fährt man über das Power-Up … kommt zufällig: Raketen, Oder Shield … Man kann eins tragen, solange
+  man es trägt, kann man keine neue Power-Ups einsammeln … Max 3»). Mit Raketen im Vorrat oder einem getragenen Schild
+  bleibt die Platte liegen («Erst alle Raketen abfeuern» bzw. «Erst das Schild einschalten»). Die Platte erlischt für
+  1 s, danach leuchtet sie kurz auf. Dazu Funken (`padSparks`), Meldung, Ton (`DS.Audio.pickup`), kurze Vibration.
+  Anzeige «Power-Up» im HUD (`hudAmmo`): «3 Raketen», «Schild», «Schild an 6 s» oder «–». Auf der Platte steht ein
+  Fragezeichen (früher drei Pfeile), oben zeigt in Fahrtrichtung.
+
+## Schild (`js/main.js`, `js/audio.js`)
+
+- Getragenes Schild (`shield.held`) schaltet die Leertaste oder □ ein (`useItem()`: Schild, sonst Rakete). Dann ist der
+  Platz frei, man kann wieder sammeln. Es hält `SHIELD.time` = 8 s und wehrt in dieser Zeit jede Rakete ab, die letzten
+  1.5 s flackert es. Gegen Zusammenstösse wirkt es nicht. Eigene Wahl von Claude: Dauer und dass es mehrere Treffer hält.
+- Bild: Das Auto glüht blau. Eine Hülle aus denselben Formen wie die Karosserie (`addGlowShell`, Kopie mit geteilten
+  Formen, im Shader 3 cm entlang der Normalen aufgeblasen), eigener Shader `makeShieldMat` (Grundglühen, heller Rand,
+  Wellen entlang des Autos, Pulsieren, additiv, Ebene 1), dazu ein blauer Schein am Boden (`makeGroundGlow`).
+  Die Hülle hängt an `carView.body` (federt mit) und ist immer da, nur über `uAlpha` unsichtbar. `setCar()` hängt sie neu
+  an (`attachShell`). Bei einem abgewehrten Treffer leuchtet sie hell auf (`uHit`). Die erste Fassung war eine Blase um
+  das Auto, der Benutzer: «Schild ist nicht schön, ich will ein blau glühendes Auto, der Schild muss auf die Karosserie».
+- Ton `DS.Audio.shield(1)` beim Einschalten (aufsteigendes Summen mit Schimmer), `shield(0)` beim Erlöschen.
+- Online: Merker 8 in der Lage. Andere sehen das Glühen (eigene Hülle je fremdem Auto). Trifft eine Rakete ein Auto mit Schild, meldet der Schütze keinen
+  Treffer («Das Schild von Name hält!»). Kommt trotzdem ein Treffer an, wehrt das eigene Schild ihn ab («Schild hält!»).
+- Zurück zum Start und Streckenwechsel nehmen Schild und Raketen weg.
 - Zurück zum Start und Streckenwechsel setzen den Vorrat auf 0. Zum Prüfen: `DS.app.pads()`, `getAmmo()`, `setAmmo(n)`.
 - Gemessen: Bildaufbau 1.3 ms im Median, höchstens 3.0 ms (wie vorher).
 
@@ -519,9 +542,9 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=59 ist auf dem Server (22.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
-  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker, Raketen-Platten, Online-Modus
-  mit Treffern und Zusammenstoss. Danach Geändertes ist nur lokal.
+- Stand v=61 ist auf dem Server (22.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker, Power-Up-Platten (Raketen, Schild),
+  Online-Modus mit Treffern und Zusammenstoss. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
 - Sumpf: vom Benutzer gefahren («sehr gut»), danach zum Rally-Abschnitt umgebaut, das ist noch nicht gefahren.
@@ -530,6 +553,8 @@ muss die Versionsnummer erhöhen und migrieren.
 - Online-Modus: lokal mit zwei Tabs und auf dem Server mit einem Testfahrer geprüft, noch nie mit zwei echten Fahrern.
   Treffer mit Explosion und Neustart sowie Zusammenstösse sind lokal und auf dem Server mit einem Testfahrer geprüft.
 - Raketen-Platten: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
+- Schild: lokal und auf dem Server geprüft, das Glühen im Standbild. Ton nicht gehört. Dauer 8 s und «hält beliebig
+  viele Treffer» sind Annahmen von Claude.
 - Ziel-Kicker auf dem Rundkurs: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
 - Raketenwerfer: im Standbild und mit Messung geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
   Drift auf der Tastatur jetzt Shift statt Leertaste.

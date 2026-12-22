@@ -1094,7 +1094,7 @@
   /* Rund zehn farbig blinkende Platten am Boden je Strecke, mal links, mal rechts, mal in der Mitte, fester Zufall je
    * Strecke (immer am selben Ort). Wer darüberfährt, bekommt 3 Raketen (höchstens 9). Die Platte erlischt und ist nach
    * 1 s wieder aktiv. Aufsammeln und Blinken: updatePads() je Bild. */
-  const PAD = { count: 10, half: 1.7, give: 3, max: 9, off: 1.0 };
+  const PAD = { count: 10, half: 1.7, give: 3, max: 3, off: 1.0 };
   let pads = [];
   const padGroup = new THREE.Group();
   const padTex = (function () {
@@ -1103,11 +1103,11 @@
     g.fillStyle = 'rgba(255,255,255,0.32)'; g.fillRect(0, 0, 256, 256);
     g.strokeStyle = '#fff'; g.lineWidth = 18; g.strokeRect(12, 12, 232, 232);
     g.lineWidth = 6; g.strokeRect(36, 36, 184, 184);
-    g.fillStyle = '#fff';
-    [-58, 0, 58].forEach(function (dx) {                // drei Pfeile in Fahrtrichtung (+x)
-      g.beginPath(); g.moveTo(128 + dx - 22, 72); g.lineTo(128 + dx + 26, 128); g.lineTo(128 + dx - 22, 184);
-      g.lineTo(128 + dx - 4, 184); g.lineTo(128 + dx + 44, 128); g.lineTo(128 + dx - 4, 72); g.closePath(); g.fill();
-    });
+    g.fillStyle = '#fff';                            // Fragezeichen: zufälliges Power-Up. Oben zeigt in Fahrtrichtung (+x)
+    g.save(); g.translate(128, 128); g.rotate(Math.PI / 2);
+    g.font = '900 170px system-ui, -apple-system, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('?', 0, 8);
+    g.restore();
     const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
   })();
   const padGlowTex = (function () {
@@ -1485,7 +1485,7 @@
   function noAmmo() {
     DS.Audio.empty();
     const now = performance.now();
-    if (now - noAmmoT > 1500) { noAmmoT = now; flash('Keine Raketen – über eine blinkende Platte fahren'); }
+    if (now - noAmmoT > 1500) { noAmmoT = now; flash('Kein Power-Up – über eine blinkende Platte fahren'); }
   }
   function updatePads(dt) {
     padT += dt;
@@ -1500,10 +1500,14 @@
       // Aufsammeln: Auto über der Platte, am Boden
       const dx = car.x - p.x, dy = car.y - p.y, al = dx * p.ux + dy * p.uy, la = -dx * p.uy + dy * p.ux;
       if (!car.air && !car.loop && Math.abs(al) < PAD.half + 1.7 && Math.abs(la) < PAD.half + 0.8 && Math.abs(car.z - p.h) < 1.2) {
+        if (ammo > 0 || shield.held) {               // Platz besetzt: erst das Power-Up benutzen
+          const now = performance.now();
+          if (now - noAmmoT > 2500) { noAmmoT = now; flash(shield.held ? 'Erst das Schild einschalten' : 'Erst alle Raketen abfeuern'); }
+          continue;
+        }
         p.off = PAD.off;
-        const before = ammo;
-        ammo = Math.min(PAD.max, ammo + PAD.give);
-        flash(ammo > before ? '+' + (ammo - before) + ' Raketen' : 'Raketen voll');
+        if (Math.random() < 0.5) { ammo = PAD.give; flash('+' + PAD.give + ' Raketen'); }
+        else { shield.held = true; flash('Schild! Mit Leertaste einschalten'); }
         DS.Audio.pickup();
         wallHit = Math.max(wallHit, 2.5);
         hud.ammoGot = true;
@@ -1925,7 +1929,7 @@
   }
 
   function readInput(now) {
-    if (wantFire) { wantFire = false; fireMissile(); }
+    if (wantFire) { wantFire = false; useItem(); }
     let steer = 0, thr = 0, brk = 0, hb = false;
     if (keys.ArrowLeft || keys.KeyA) steer -= 1;
     if (keys.ArrowRight || keys.KeyD) steer += 1;
@@ -1995,7 +1999,7 @@
   function resetCar() {
     placeCar(4);
     ammo = 0;                                       // Raketen gibt es erst auf den Platten
-    wreck.t = 0; wreck.shield = 0;
+    wreck.t = 0; wreck.shield = 0; shield.held = false; shield.on = 0;
     lap.running = false; lap.time = 0; lap.mid = false; lap.prevIdx = 4;
   }
   let flashT = 0;
@@ -2019,7 +2023,7 @@
     skid.clear(); smoke.clear(); sparks.clear(); splash.clear(); spray.clear(); foam.clear(); drops.clear(); mist.clear(); mudDrops.clear();
     mudClumps.clear(); mudMist.clear();
     missiles.slice().forEach(function (m) { m.slot.busy = false; m.slot.g.position.y = -500; }); missiles.length = 0;
-    ammo = 0; padSparks.clear();
+    ammo = 0; padSparks.clear(); shield.held = false; shield.on = 0;
     boomFx.forEach(function (f) { f.clear(); });
     for (let k = 0; k < SCORCH_MAX; k++) scorch.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0));
     scorch.instanceMatrix.needsUpdate = true;
@@ -2059,7 +2063,7 @@
   function fmt(it, v) { return Number(v).toFixed(it.dec) + (it.unit ? '\u2009' + it.unit : ''); }
   function paramChanged() { P = derive(); save(); }
 
-  function setCar() { carView.set(); }            // baut das Auto neu (für Prüfungen)
+  function setCar() { carView.set(); attachShell(); }            // baut das Auto neu (für Prüfungen)
 
   function buildPanel() {
     const host = $('groups');
@@ -2276,10 +2280,11 @@
         : net.state === 'verbinde' ? 'verbinde …' : 'offline';
     }
     if (net.shown !== netText) { net.shown = netText; hud.net.textContent = netText; $('netOut').textContent = netText; }
-    if (hud.ammoShown !== ammo || hud.ammoGot) {
-      hud.ammo.textContent = ammo; hud.ammo.classList.toggle('has', ammo > 0);
+    const itemText = ammo > 0 ? ammo + (ammo === 1 ? ' Rakete' : ' Raketen') : shield.held ? 'Schild' : shield.on > 0 ? 'Schild an ' + Math.ceil(shield.on) + ' s' : '–';
+    if (hud.ammoShown !== itemText || hud.ammoGot) {
+      hud.ammo.textContent = itemText; hud.ammo.classList.toggle('has', ammo > 0 || shield.held || shield.on > 0);
       if (hud.ammoGot) { hud.ammo.classList.remove('got'); void hud.ammo.offsetWidth; hud.ammo.classList.add('got'); hud.ammoGot = false; }
-      hud.ammoShown = ammo;
+      hud.ammoShown = itemText;
     }
     hud.best.textContent = 'Beste Runde ' + (lap.best ? fmtTime(lap.best) : '–') + (lap.last ? ' · Letzte ' + fmtTime(lap.last) : '');
 
@@ -3082,6 +3087,87 @@
     carView.braking = braking;
   }
 
+  // ------------------------------------------------------------------ Schild (Power-Up)
+  /* Die Platten geben zufällig 3 Raketen oder ein Schild. Man trägt höchstens ein Power-Up: Solange noch Raketen da
+   * sind oder ein Schild getragen wird, nimmt man an den Platten nichts. Das Schild schaltet die Leertaste (□) ein, dann
+   * ist der Platz wieder frei. Es hält SHIELD.time Sekunden und wehrt in dieser Zeit jede Rakete ab, die letzten
+   * SHIELD.warn Sekunden flackert es. Online sehen es alle (Merker 8), und der Schütze meldet dann keinen Treffer. */
+  const SHIELD = { time: 8, warn: 1.5 };
+  const shield = { held: false, on: 0 };
+  // Bild: eine leuchtende Hülle direkt auf der Karosserie (dieselben Formen, 3 cm aufgeblasen, eigener Shader, additiv),
+  // dazu ein blauer Schein am Boden. Wunsch des Benutzers: «ich will ein blau glühendes Auto, der Schild muss auf die
+  // Karosserie». Die erste Fassung war eine Blase um das Auto («Schild ist nicht schön»).
+  function makeShieldMat() {
+    return new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 }, uHit: { value: 0 }, uColor: { value: new THREE.Color(0x1f7dff) } },
+      vertexShader: [
+        'varying vec3 vN; varying vec3 vV; varying vec3 vP;',
+        'void main() {',
+        '  vec3 p = position + normal * 0.03;',
+        '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+        '  vN = normalize(normalMatrix * normal); vV = -mv.xyz; vP = position;',
+        '  gl_Position = projectionMatrix * mv;',
+        '}'].join('\n'),
+      fragmentShader: [
+        'uniform float uTime; uniform float uAlpha; uniform float uHit; uniform vec3 uColor;',
+        'varying vec3 vN; varying vec3 vV; varying vec3 vP;',
+        'void main() {',
+        '  if (uAlpha + uHit < 0.002) discard;',
+        '  float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));',
+        '  float rim = pow(f, 1.8);',
+        '  float flow = 0.5 + 0.5 * sin(vP.x * 4.0 - uTime * 7.0);',
+        '  float pulse = 0.85 + 0.15 * sin(uTime * 9.0);',
+        '  float a = (0.34 + rim * 0.95 + flow * 0.2) * pulse * uAlpha + uHit * (0.6 + rim);',
+        '  vec3 col = mix(uColor, vec3(0.7, 0.93, 1.0), clamp(rim * 0.6 + uHit * 0.5, 0.0, 1.0));',
+        '  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));',
+        '}'].join('\n'),
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+  }
+  function addGlowShell(target, src, mat) {          // Kopie der Karosserie mit dem Glüh-Material (Formen geteilt)
+    const shell = src.clone();
+    shell.traverse(function (n) {
+      if (n.isMesh) { n.material = mat; n.castShadow = false; n.receiveShadow = false; n.renderOrder = 6; n.layers.set(1); }
+    });
+    target.add(shell);
+    return shell;
+  }
+  function makeGroundGlow() {                        // blauer Schein unter dem Auto
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 4.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: padGlowTex,
+      color: 0x2a7dff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    m.position.y = 0.06; m.renderOrder = 2; m.layers.set(1); m.visible = false;
+    return m;
+  }
+  const shieldMat = makeShieldMat(), shieldGlow = makeGroundGlow();
+  carView.group.add(shieldGlow);
+  function attachShell() {                           // die Hülle ist immer da (unsichtbar über uAlpha)
+    const made = carView.made;
+    made.ready.then(function () { if (carView.made === made) addGlowShell(carView.body, made.body, shieldMat); });
+  }
+  attachShell();
+  function shieldStep(dt) {
+    const u = shieldMat.uniforms;
+    u.uTime.value += dt;
+    if (shield.on > 0) {
+      shield.on = Math.max(0, shield.on - dt);
+      if (shield.on === 0) { DS.Audio.shield(0); flash('Schild weg'); }
+    }
+    const fadeIn = Math.min(1, (SHIELD.time - shield.on) * 6);
+    u.uAlpha.value = shield.on > 0 ? fadeIn * (shield.on < SHIELD.warn ? (Math.sin(shield.on * 28) > 0 ? 1 : 0.2) : 1) : 0;
+    u.uHit.value = Math.max(0, u.uHit.value - dt * 2.5);
+    shieldGlow.visible = u.uAlpha.value + u.uHit.value > 0.002;
+    shieldGlow.material.opacity = Math.min(1, 0.9 * u.uAlpha.value + u.uHit.value);
+  }
+  function useItem() {                             // Leertaste oder □
+    if (wreck.t > 0) return;
+    if (shield.held) {
+      shield.held = false; shield.on = SHIELD.time;
+      DS.Audio.shield(1); flash('Schild an!'); hud.ammoGot = true;
+      return;
+    }
+    fireMissile();
+  }
+
   // ------------------------------------------------------------------ Online
   /* Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke. Ein kleiner Online-Dienst auf dem Server
    * (deploy/server/relay/relay.js, hinter /ws) reicht die Lage jedes Autos an alle anderen auf derselben Strecke weiter.
@@ -3161,15 +3247,18 @@
       group.add(p); wheels.push(p); spin.push(w);
     }
     group.visible = false;
+    const bubbleMat = makeShieldMat(), bubble = makeGroundGlow();
+    group.add(bubble);
     scene.add(group);
-    const r = { id: m.i, name: m.n || 'Fahrer', color: color, group: group, body: body, wheels: wheels, spin: spin, made: made,
+    const r = { id: m.i, name: m.n || 'Fahrer', bubble: false, bubbleMat: bubbleMat, bubbleMesh: bubble, color: color, group: group, body: body, wheels: wheels, spin: spin, made: made,
       wheelR: 0.34, paint: null, tag: null, snaps: [], off: null, last: 0, visible: false, vf: 0,
-      target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i, alive: true, onHit: null }, down: 0, dead: false, shield: false,
+      target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i, alive: true, onHit: null }, down: 0, downSince: 0, dead: false, shield: false,
       ix: 0, iy: 0, ox: 0, oy: 0, kvx: 0, kvy: 0 };
     r.target.onHit = function (mm) {                 // meine Rakete trifft: melden, Explosion am Auto, kurz ausblenden
+      if (r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; flash('Das Schild von ' + r.name + ' hält!'); return; }
       netSend({ t: 'fx', k: 'hit', d: [r.id, r3(mm.x), r3(mm.y), r3(mm.z)] });
       carBoom(r.group.position.x, -r.group.position.z, r.group.position.y, r.color);
-      r.down = 1.5;
+      r.down = WRECK.t; r.downSince = performance.now();
       flash('Treffer: ' + r.name + '!');
     };
     made.ready.then(function () {
@@ -3180,6 +3269,7 @@
           n.material = r.paint;
         }
       });
+      addGlowShell(body, made.body, bubbleMat);    // Schild: glühende Hülle, nur sichtbar mit Merker 8
     });
     netTag(r);
     missileTargets.push(r.target);
@@ -3208,6 +3298,7 @@
     scene.remove(r.group); scene.remove(r.tag);
     r.tag.material.map.dispose(); r.tag.material.dispose();
     if (r.paint) r.paint.dispose();
+    r.bubbleMat.dispose(); r.bubbleMesh.material.dispose(); r.bubbleMesh.geometry.dispose();
     r.made.tail.dispose();                           // die Formen teilt es mit dem eigenen Auto, die bleiben
     const k = missileTargets.indexOf(r.target);
     if (k >= 0) missileTargets.splice(k, 1);
@@ -3226,7 +3317,7 @@
       const vf = car.vx * Math.cos(car.psi) + car.vy * Math.sin(car.psi);
       net.ws.send(JSON.stringify({ t: 's', d: [Math.round(now), r3(g.position.x), r3(g.position.y), r3(g.position.z),
         r3(q.x), r3(q.y), r3(q.z), r3(q.w), r3(b.position.y), r3(b.rotation.x), r3(b.rotation.z), r3(car.delta || 0), r3(vf),
-        (carView.braking ? 1 : 0) | (wreck.t > 0 ? 2 : 0) | (wreck.shield > 0 ? 4 : 0)] }));
+        (carView.braking ? 1 : 0) | (wreck.t > 0 ? 2 : 0) | (wreck.shield > 0 ? 4 : 0) | (shield.on > 0 ? 8 : 0)] }));
     }
     net.remotes.forEach(function (r) { remoteStep(r, now, dt); });
   }
@@ -3256,12 +3347,18 @@
     const by = net.remotes.get(shooter), byName = by ? by.name : 'jemandem';
     if (victim === net.id) { myWreck(byName); return; }
     const r = net.remotes.get(victim);
+    if (r && r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; return; }   // sein Schild hält
     if (r && r.visible && !r.down) {
       carBoom(r.group.position.x, -r.group.position.z, r.group.position.y, r.color);
-      r.down = 1.5;
+      r.down = WRECK.t; r.downSince = performance.now();
     }
   }
   function myWreck(byName) {
+    if (shield.on > 0) {                             // mein Schild hält
+      shieldMat.uniforms.uHit.value = 1; wallHit = Math.max(wallHit, 8); camShake = Math.max(camShake, 0.3);
+      flash('Schild hält! (' + byName + ')');
+      return;
+    }
     if (wreck.t > 0 || wreck.shield > 0 || car.loop) return;
     wreck.t = WRECK.t;
     carBoom(car.x, car.y, car.z, null);
@@ -3376,8 +3473,18 @@
       r.spin[i].rotation.z = (r.spin[i].rotation.z - roll) % (2 * Math.PI);
     }
     const fl = (f < 0.5 ? a : b)[13] | 0, brake = (fl & 1) > 0;
-    r.dead = (fl & 2) > 0; r.shield = (fl & 4) > 0;
+    r.dead = (fl & 2) > 0; r.shield = (fl & 4) > 0; r.bubble = (fl & 8) > 0;
+    r.bubbleMesh.visible = r.bubble || r.bubbleMat.uniforms.uHit.value > 0;
+    r.bubbleMesh.material.opacity = Math.min(1, (r.bubble ? 0.9 : 0) + r.bubbleMat.uniforms.uHit.value);
+    r.bubbleMat.uniforms.uAlpha.value = r.bubble ? 1 : 0; r.bubbleMat.uniforms.uTime.value = now / 1000;
+    r.bubbleMat.uniforms.uHit.value = Math.max(0, r.bubbleMat.uniforms.uHit.value - dt * 2.5);
     if (r.down > 0) r.down -= dt;
+    // Nach einem Treffer erst wieder zeigen, wenn sein Spiel sich nach dem Neustart gemeldet hat (ein Tab im Hintergrund
+    // schickt nichts, sonst tauchte sein Auto nach Ablauf von down an der alten Stelle wieder auf)
+    if (r.downSince) {
+      if (r.down <= 0 && r.last > r.downSince + WRECK.t * 1000 - 200 && !r.dead) r.downSince = 0;
+      else if (r.down <= 0) r.down = 0.05;
+    }
     const show = !r.dead && !(r.down > 0) && (!r.shield || Math.floor(now / 62) % 2 === 0);
     r.group.visible = show; r.tag.visible = !r.dead && !(r.down > 0);
     r.target.alive = !r.dead && !(r.down > 0) && !r.shield;
@@ -3422,6 +3529,7 @@
     updateSound(fdt);
     updateCarView(fdt);
     wreckStep(fdt);
+    shieldStep(fdt);
     netStep(fdt);
     updateCamera(fdt);
     if (camShake > 0.002) {                         // Explosion in der Nähe: Kamera wackelt kurz
@@ -3450,7 +3558,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, net: net, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, shield: shield, net: net, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

@@ -125,7 +125,7 @@
       <div id="hudSpeed" class="num">0<small>km/h</small></div>
       <div class="kv"><span>Quer-g</span><b id="hudLat" class="num">0.00</b></div>
       <div class="kv"><span>Driftwinkel</span><b id="hudBeta" class="num">0°</b></div>
-      <div class="kv"><span>Raketen</span><b id="hudAmmo" class="num">0</b></div>
+      <div class="kv"><span>Power-Up</span><b id="hudAmmo">–</b></div>
       <div class="kv"><span>Online</span><b id="hudNet">–</b></div>
       <div id="hudDrift">DRIFT</div>
       <div class="kv lapline"><span>Runde</span><b id="hudLap" class="num">0:00.00</b></div>
@@ -182,7 +182,7 @@
           <tr><td>Gas</td><td>R2</td></tr>
           <tr><td>Bremse / Rückwärts</td><td>L2</td></tr>
           <tr><td>Drift-Taste (Arcade), Handbremse (Simulation)</td><td>✕ oder R1 · <kbd>Shift</kbd></td></tr>
-          <tr><td>Rakete abfeuern (Raketen gibt es auf den blinkenden Platten)</td><td>□ · <kbd>Leertaste</kbd></td></tr>
+          <tr><td>Power-Up benutzen: Rakete abfeuern oder Schild einschalten (Power-Ups gibt es auf den blinkenden Platten)</td><td>□ · <kbd>Leertaste</kbd></td></tr>
           <tr><td>Kamera wechseln (von oben, von hinten, Übersicht)</td><td>△ · Taste <kbd>C</kbd></td></tr>
           <tr><td>Zurück zum Start</td><td>Options · Taste <kbd>R</kbd></td></tr>
           <tr><td>Strecke wechseln (Rundkurs, Sprungkurs, Achterbahn)</td><td>Share · Taste <kbd>T</kbd></td></tr>
@@ -196,7 +196,7 @@
         <div class="prow">
           <div class="prow-head"><label for="netName">Dein Name</label><output id="netOut">–</output></div>
           <input type="text" id="netName" maxlength="16" autocomplete="off" spellcheck="false">
-          <div class="hint">Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit. Autos prallen voneinander ab. Wer von einer Rakete getroffen wird, explodiert und steht kurz darauf an derselben Stelle wieder auf der Strecke, zwei Sekunden lang geschützt (das Auto blinkt).</div>
+          <div class="hint">Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit. Autos prallen voneinander ab. Ein eingeschaltetes Schild wehrt Raketen ab. Wer ohne Schild von einer Rakete getroffen wird, explodiert und steht kurz darauf an derselben Stelle wieder auf der Strecke, zwei Sekunden lang geschützt (das Auto blinkt).</div>
         </div>
       </details>
       <details open>
@@ -221,14 +221,14 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=59"></script>
-<script src="js/physics.js?v=59"></script>
-<script src="js/arcade.js?v=59"></script>
-<script src="js/track.js?v=59"></script>
-<script src="js/audio.js?v=59"></script>
-<script src="js/billboards.js?v=59"></script>
-<script src="js/glb.js?v=59"></script>
-<script src="js/cars.js?v=59"></script>
-<script src="js/main.js?v=59"></script>
+<script src="js/params.js?v=61"></script>
+<script src="js/physics.js?v=61"></script>
+<script src="js/arcade.js?v=61"></script>
+<script src="js/track.js?v=61"></script>
+<script src="js/audio.js?v=61"></script>
+<script src="js/billboards.js?v=61"></script>
+<script src="js/glb.js?v=61"></script>
+<script src="js/cars.js?v=61"></script>
+<script src="js/main.js?v=61"></script>
 </body>
 </html>
