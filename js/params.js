@@ -87,11 +87,11 @@
       title: 'Drift',
       items: [
         { key: 'driftG', label: 'Drift beginnt ab', min: 0.2, max: 8, step: 0.1, def: 3, unit: 'g', dec: 1,
-          hint: 'Ab dieser Querbeschleunigung driftet das Auto von selbst. Klein = driftet schon bei leichtem Einlenken. Ganz rechts = nur noch mit der Drift-Taste.' },
+          hint: 'Ab dieser Querbeschleunigung driftet das Auto von selbst. Klein = driftet schon bei leichtem Einlenken. Ganz rechts = driftet nie.' },
         { key: 'driftHold', label: 'Drift-Haltezeit', min: 0, max: 1, step: 0.05, def: 0.25, unit: 's', dec: 2,
-          hint: 'So lange muss die Kurve stark genug sein, bevor der Drift beginnt. Kurze Lenkstösse lösen dann keinen Drift aus. 0 = sofort. Gilt nicht mit der Drift-Taste und nicht beim Wechsel von Drift zu Drift.' },
+          hint: 'So lange muss die Kurve stark genug sein, bevor der Drift beginnt. Kurze Lenkstösse lösen dann keinen Drift aus. 0 = sofort. Gilt nicht beim Wechsel von Drift zu Drift.' },
         { key: 'minDrift', label: 'Drift erst ab Tempo', min: 0, max: 150, step: 5, def: 30, unit: 'km/h', dec: 0,
-          hint: 'Darunter wird nie gedriftet, auch nicht mit der Taste.' },
+          hint: 'Darunter wird nie gedriftet.' },
         { key: 'driftAngle', label: 'Driftwinkel', min: 0, max: 60, step: 1, def: 22, unit: '°', dec: 0,
           hint: 'Wie quer das Auto im Drift mindestens steht.' },
         { key: 'gripDrift', label: 'Grip im Drift', min: 0.5, max: 12, step: 0.1, def: 10.3, unit: '', dec: 1,
@@ -102,8 +102,6 @@
           hint: 'Wie schnell das Auto im Drift dreht, verglichen mit normalem Fahren.' },
         { key: 'driftDirect', label: 'Direktheit im Drift', min: 0, max: 100, step: 5, def: 65, unit: '%', dec: 0,
           hint: 'Wie unmittelbar der Bogen im Drift dem Stick folgt. Hoch = reagiert sofort, tief = schmiert zuerst träge nach.' },
-        { key: 'driftRange', label: 'Stick-Einfluss im Drift', min: 0, max: 100, step: 5, def: 100, unit: '%', dec: 0,
-          hint: 'Bei gehaltener Drift-Taste: wie stark der Stick den Bogen enger oder weiter macht.' },
         { key: 'driftDrag', label: 'Tempoverlust im Drift', min: 0, max: 60, step: 1, def: 30, unit: '%', dec: 0,
           hint: '0 = driftet ohne langsamer zu werden.' },
         { key: 'driftSwitch', label: 'Seitenwechsel im Drift', min: 0.1, max: 2, step: 0.05, def: 0.8, unit: 's', dec: 2,
@@ -151,7 +149,7 @@
   ];
 
   // Die früheren Standardwerte; die älteren Presets bauen darauf auf und bleiben so, wie sie waren.
-  const KART = { driftG: 2.5, minDrift: 45, driftAngle: 28, gripDrift: 3.5, maxAngle: 55, driftTurn: 100, driftRange: 80, driftDrag: 12, driftFade: 0.5,
+  const KART = { driftG: 2.5, minDrift: 45, driftAngle: 28, gripDrift: 3.5, maxAngle: 55, driftTurn: 100, driftDrag: 12, driftFade: 0.5,
     boost: 25, maxSpeed: 150, accel: 0.85, regen: 0.4, brake: 1.5, turnRate: 75, turnRadius: 6 };
   const kart = function (set) { return Object.assign({}, KART, set); };
   const ARCADE_PRESETS = [

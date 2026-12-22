@@ -1154,17 +1154,9 @@
     g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(c);
   })();
-  const padBeamTex = (function () {
-    const c = document.createElement('canvas'); c.width = 4; c.height = 128;
-    const g = c.getContext('2d'), gr = g.createLinearGradient(0, 128, 0, 0);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 4, 128);
-    return new THREE.CanvasTexture(c);
-  })();
   const padBaseGeo = new THREE.BoxGeometry(2 * PAD.half + 0.4, 0.07, 2 * PAD.half + 0.4);
   const padTopGeo = new THREE.PlaneGeometry(2 * PAD.half, 2 * PAD.half).rotateX(-Math.PI / 2);
   const padGlowGeo = new THREE.PlaneGeometry(7.5, 7.5).rotateX(-Math.PI / 2);
-  const padBeamGeo = new THREE.CylinderGeometry(PAD.half * 1.1, PAD.half * 1.3, 5, 24, 1, true).translate(0, 2.5, 0);
   const padBaseMat = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.55, metalness: 0.6 });
 
   function buildPads() {
@@ -1227,12 +1219,9 @@
       const glowM = new THREE.MeshBasicMaterial({ map: padGlowTex, color: 0xffffff, transparent: true, depthWrite: false,
         blending: THREE.AdditiveBlending, opacity: 0.6 });
       const glow = new THREE.Mesh(padGlowGeo, glowM); glow.position.y = 0.02; glow.renderOrder = 2; glow.layers.set(1);
-      const beamM = new THREE.MeshBasicMaterial({ map: padBeamTex, color: 0xffffff, transparent: true, depthWrite: false,
-        blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.5 });
-      const beam = new THREE.Mesh(padBeamGeo, beamM); beam.renderOrder = 4; beam.layers.set(1);
-      g.add(base, top, glow, beam);
+      g.add(base, top, glow);
       padGroup.add(g);
-      pads.push({ x: x, y: y, h: h, ux: ux, uy: uy, i: i, k: k, off: 0, g: g, topM: topM, glowM: glowM, beamM: beamM, pop: 0 });
+      pads.push({ x: x, y: y, h: h, ux: ux, uy: uy, i: i, k: k, off: 0, g: g, topM: topM, glowM: glowM, pop: 0 });
     }
   }
 
@@ -1628,7 +1617,7 @@
       const p = pads[n];
       if (p.off > 0) {                              // erloschen, nach 1 s wieder aktiv
         p.off = Math.max(0, p.off - dt);
-        p.topM.color.setRGB(0.07, 0.07, 0.08); p.glowM.opacity = 0; p.beamM.opacity = 0;
+        p.topM.color.setRGB(0.07, 0.07, 0.08); p.glowM.opacity = 0;
         if (p.off === 0) p.pop = 1;
         continue;
       }
@@ -1664,7 +1653,6 @@
       const L = 0.5 + 0.12 * pulse + 0.3 * p.pop;
       p.topM.color.setHSL(hue, 1, L);
       p.glowM.color.setHSL(hue, 1, 0.5); p.glowM.opacity = 0.5 + 0.45 * pulse + 0.6 * p.pop;
-      p.beamM.color.setHSL(hue, 1, 0.55); p.beamM.opacity = 0.35 + 0.4 * pulse + 0.5 * p.pop;
     }
     padSparks.update(dt);
   }
@@ -1789,8 +1777,8 @@
     rocket: { light: 7000, col: 0xffa25a, decay: 8, ring: 22, ringCol: 0xffb070, flash: 1, shake: [0.45, 24, 9, 0], rumble: 12, push: 9, wave: 0.9, vib: [60] },
     homing: { light: 14000, col: 0xffb466, decay: 2.6, ring: 40, ringCol: 0xffc080, flash: 1.6, shake: [0.9, 7, 2.6, 0.2], rumble: 18, push: 16, wave: 1.6, vib: [120, 40, 200] },
     mine: { light: 4000, col: 0xffa060, decay: 7, ring: 18, ringCol: 0xc9a27a, flash: 0.7, shake: [0.55, 12, 6, 0.9], rumble: 14, push: 8, wave: 1.1, vib: [90, 30, 60] },
-    car: { light: 9000, col: 0xff9a50, decay: 4, ring: 30, ringCol: 0xffb070, flash: 1.2, shake: [0.8, 16, 4, 0.3], rumble: 20, push: 12, wave: 1.3, vib: [100, 60, 220] },
-    tank: { light: 12000, col: 0xffb060, decay: 3, ring: 34, ringCol: 0xffc080, flash: 1.5, shake: [0.6, 9, 3.5, 0.3], rumble: 16, push: 12, wave: 1.4, vib: null },
+    car: { light: 9000, col: 0xff9a50, decay: 4, ring: 30, ringCol: 0xffb070, flash: 1.2, shake: [0.32, 9, 4, 0.2], rumble: 20, push: 12, wave: 1.3, vib: [100, 60, 220] },
+    tank: { light: 12000, col: 0xffb060, decay: 3, ring: 34, ringCol: 0xffc080, flash: 1.5, shake: [0.3, 6, 3, 0.2], rumble: 16, push: 12, wave: 1.4, vib: null },
     shield: { light: 6000, col: 0x5ab8ff, decay: 9, ring: 16, ringCol: 0x66ccff, flash: 0.8, shake: [0.3, 30, 10, 0], rumble: 8, push: 6, wave: 0.7, vib: [40] }
   };
   const blueSparks = makeDrops(2500, { color: 0x7fdcff, gravity: 3, drag: 0.8, grow: 0, soft: false, additive: true, maxPx: 7, order: 9 });
@@ -1966,9 +1954,10 @@
     if (shake.a < 0.002) { shake.a = 0; return; }
     shake.t += dt;
     const w = shake.t * shake.f * 6.283, a = shake.a;
-    camera.position.x += a * (0.6 * Math.sin(w) + 0.4 * (Math.random() - 0.5));
-    camera.position.z += a * (0.6 * Math.cos(w * 1.13) + 0.4 * (Math.random() - 0.5));
-    camera.position.y += a * (0.5 * Math.sin(w * 0.87) + 0.3 * (Math.random() - 0.5)) + shake.up * a * Math.exp(-shake.t * 8) * 1.5;
+    const on = Math.min(1, shake.t * 12);          // schwillt kurz an, sonst springt das erste Bild
+    camera.position.x += a * on * (0.6 * Math.sin(w) + 0.25 * Math.sin(w * 1.71 + 1));
+    camera.position.z += a * on * (0.6 * Math.sin(w * 1.13) + 0.25 * Math.sin(w * 1.57 + 2));
+    camera.position.y += a * on * (0.5 * Math.sin(w * 0.87) + 0.2 * Math.sin(w * 1.93 + 3)) + shake.up * a * Math.exp(-shake.t * 8) * 1.5;
     shake.a *= Math.exp(-dt * shake.dec);
   }
 
@@ -2015,7 +2004,11 @@
   }
   function renderMain(dt) {
     for (let i = post.waves.length - 1; i >= 0; i--) { post.waves[i].t += dt / 0.5; if (post.waves[i].t >= 1) post.waves.splice(i, 1); }
-    if (!post.waves.length) { renderer.render(scene, camera); return; }
+    if (!post.waves.length) {
+      const had = post.rt;                           // Grösse geändert: Zwischenpuffer schon jetzt anlegen, nicht erst bei der Explosion
+      if (had && postTarget() !== had) { renderer.setRenderTarget(post.rt); renderer.clear(); renderer.setRenderTarget(null); }
+      renderer.render(scene, camera); return;
+    }
     postTarget();
     const U = post.mat.uniforms;
     U.uAspect.value = post.size.x / Math.max(1, post.size.y);
@@ -2035,6 +2028,11 @@
 
   // Zeitlupe, wenn das eigene Auto zerstört wird: 0.6 s halbe Geschwindigkeit, der Ton wird dumpf
   const slowmo = { t: 0 };
+  function slowEase() {                              // 0..1, in 0.15 s hinein und in 0.25 s hinaus
+    if (slowmo.t <= 0) return 0;
+    const k = clamp(Math.min((0.6 - slowmo.t) / 0.15, slowmo.t / 0.25), 0, 1);
+    return k * k * (3 - 2 * k);
+  }
   function startSlowmo() { slowmo.t = 0.6; DS.Audio.muffle(0.6); }
 
   // Vorführung: alle Explosionen nacheinander vor dem Auto (Knopf «Explosionen vorführen»)
@@ -2386,7 +2384,7 @@
   const spray = makeParticles(700, 0.72, { seg: 5, life: 0.95, size: 0.07, grow: 0.9, rise: 0, spread: 0, gravity: 14 });
 
   // ------------------------------------------------------------------ Kamera
-  const cam = { x: 0, y: 0, z: 0, h: 0, ppm: 10, yaw: 0, pull: 0, snap: true };
+  const cam = { x: 0, y: 0, z: 0, h: 0, ppm: 10, yaw: 0, pull: 0, snap: true, blend: false, back: 0, gx: 0, gy: 0, gvx: 0, gvy: 0 };
   // Lage der Kamera von hinten: Ort, Blickpunkt, oben. mix baut den Sprung beim Wechsel in den Looping und heraus ab.
   const camP = new THREE.Vector3(), camT = new THREE.Vector3(), camU = new THREE.Vector3(0, 1, 0);
   const camMix = { p: new THREE.Vector3(), t: new THREE.Vector3(), u: new THREE.Vector3(), last: new THREE.Vector3(), w: 0, loop: false };
@@ -2422,7 +2420,15 @@
     // Blickrichtung zwischen Nase und Fahrtrichtung: im Drift sieht man das Auto schräg von hinten
     const reversing = (ui.mode === 'arcade' ? car.s : car.u) < -0.5;
     const L = car.loop, snap = cam.snap;
-    let dir = L ? L.def.heading : car.psi;
+    // Eigenes Auto zerstört: Es steht schlagartig, die Kamera rollt aber weich aus (wreck.gx, gy), behält ihre Richtung und
+    // fährt etwas zurück und hoch. Ohne das stoppte das Bild von 150 km/h in einem einzigen Bild («rucket es stark»).
+    const dead = wreck.t > 0;
+    if (snap) cam.back = 0; else cam.back = (cam.back || 0) + ((dead ? 1 : 0) - (cam.back || 0)) * (1 - Math.exp(-dt * (dead ? 2.2 : 1.4)));
+    const gl = Math.exp(-dt / 0.13);
+    if (snap) cam.gx = cam.gy = cam.gvx = cam.gvy = 0;
+    else if (dead) { cam.gx += cam.gvx * dt; cam.gy += cam.gvy * dt; cam.gvx *= gl; cam.gvy *= gl; }
+    else { const k = Math.exp(-dt * 3); cam.gx *= k; cam.gy *= k; }
+    let dir = L ? L.def.heading : dead ? cam.yaw : car.psi;
     if (!L && !reversing && car.speed > 2) dir += wrapA(Math.atan2(car.vy, car.vx) - car.psi) * 0.7 * clamp((car.speed - 2) / 6, 0, 1);
     const sp = clamp(car.speed / 50, 0, 1);
     if (cam.snap) { cam.yaw = dir; cam.pull = sp; cam.z = car.z; cam.snap = false; }
@@ -2432,7 +2438,7 @@
       cam.pull += (sp - cam.pull) * (1 - Math.exp(-dt * 2.5));
     }
     // bei Tempo rückt die Kamera etwas ab und der Blickwinkel wird weiter
-    const dist = clamp(ui.zoom * 0.17, 4.5, 18) * (1 + 0.22 * cam.pull);
+    const dist = clamp(ui.zoom * 0.17, 4.5, 18) * (1 + 0.22 * cam.pull) + 5 * cam.back;
     const cx = Math.cos(cam.yaw), cy = Math.sin(cam.yaw);
     if (L) {
       // Im Looping fährt die Kamera auf dem Band hinter dem Auto her und steht wie das Auto auf der Fahrbahn:
@@ -2443,22 +2449,23 @@
       camT.set(camB.x + d.lx * L.n + camB.Nx + camB.Fx * 3, camB.z + camB.Nz + camB.Fz * 3, -(camB.y + d.ly * L.n + camB.Ny + camB.Fy * 3));
       camU.set(camA.Nx + camB.Nx, camA.Nz + camB.Nz, -(camA.Ny + camB.Ny)).normalize();
     } else {
-      const kx = car.x - cx * dist, ky = car.y - cy * dist;
+      const ax = car.x + cam.gx, ay = car.y + cam.gy, kx = ax - cx * dist, ky = ay - cy * dist;
       let kh = cam.z + 0.6 + dist * 0.34;
       if (track.hasHeight) {                                       // nicht in die Steilwand oder eine Rampe eintauchen
         track.surface(kx, ky, camSurf, car.z);
         if (Math.abs(camSurf.lat) <= track.width / 2 + 0.5) kh = Math.max(kh, camSurf.h + 1.5);
       }
       camP.set(kx, kh, -ky);
-      camT.set(car.x + cx * dist * 0.55, 1.0 + 0.5 * (car.z + cam.z), -(car.y + cy * dist * 0.55));
+      const ahead = dist * 0.55 * (1 - 0.7 * cam.back);
+      camT.set(ax + cx * ahead, 1.0 + 0.5 * (car.z + cam.z), -(ay + cy * ahead));
       camU.set(0, 1, 0);
     }
     if (snap) camMix.w = 0;
-    else if (!!L !== camMix.loop) {
+    else if (!!L !== camMix.loop || cam.blend) {
       camMix.p.copy(camera.position).sub(camP); camMix.t.copy(camMix.last).sub(camT); camMix.u.copy(camera.up).sub(camU);
       camMix.w = 1;
     }
-    camMix.loop = !!L;
+    camMix.loop = !!L; cam.blend = false;
     if (camMix.w > 0) {
       camMix.w = Math.max(0, camMix.w - dt / 0.45);
       const w = camMix.w * camMix.w * (3 - 2 * camMix.w);
@@ -2674,7 +2681,7 @@
       el.classList.toggle('off', !name);
     }
     input.steer = clamp(steer, -1, 1); input.throttle = clamp(thr, 0, 1);
-    input.brake = clamp(brk, 0, 1); input.handbrake = hb;
+    input.brake = clamp(brk, 0, 1); input.handbrake = hb && ui.mode === 'sim';   // im Arcade-Modus gibt es keine Drift-Taste mehr
   }
   window.addEventListener('gamepadconnected', function () { pad.name = undefined; });
   window.addEventListener('gamepaddisconnected', function () { pad.name = undefined; });
@@ -4061,6 +4068,8 @@
   const RACE = { laps: 3, ms: 180000, roll: 4000 };
   const race = { on: false, phase: '', no: 0, end: 0, t0: 0, racers: [], res: [], wait: 0, laps: 0, done: false, doneAt: 0, myMs: 0, watch: false, target: null, shown: {} };
   function raceMessage(m) {
+    // Beim Streckenwechsel kann noch eine Meldung der alten Strecke unterwegs sein: nicht beachten
+    if (track.area || (m.k !== undefined && m.k !== ui.track)) return;
     const now = performance.now(), fresh = !race.on || race.no !== m.no, was = race.phase;
     race.on = true; race.phase = m.p; race.no = m.no; race.end = now + m.l; race.racers = m.r || []; race.res = m.res || []; race.wait = m.w | 0;
     const slot = race.racers.findIndex(function (q) { return q[0] === net.id; });
@@ -4258,6 +4267,7 @@
     }
     if (wreck.t > 0 || wreck.shield > 0 || car.loop) return;
     wreck.t = WRECK.t;
+    cam.gx = cam.gy = 0; cam.gvx = car.vx; cam.gvy = car.vy;   // Kamera rollt weiter, bei 150 km/h rund 5 m
     carBoom(car.x, car.y, car.z, null);
     car.s = 0; car.vx = 0; car.vy = 0; car.r = 0; car.vz = 0;
     carView.group.visible = false;
@@ -4279,7 +4289,9 @@
           if (d <= len) i = (j.start - Math.round(70 / track.ds) + N) % N;
         });
         for (let k = 0; k < 200 && (track.gap[i] || track.loopAt[i]); k++) i = (i - 1 + N) % N;
+        const ox = car.x, oy = car.y;
         placeCarFree(i, -1);
+        if (Math.hypot(car.x - ox, car.y - oy) < 40) { cam.snap = false; cam.blend = true; cam.gx = cam.gy = 0; }   // in der Nähe: Kamera gleitet hin statt zu springen
         wreck.shield = WRECK.shield;
       }
     } else if (wreck.shield > 0) wreck.shield = Math.max(0, wreck.shield - dt);
@@ -4429,7 +4441,7 @@
     const fdt = clamp((now - last) / 1000, 0, 0.05);
     last = now;
     if (DS.app.hold) wheelPositions();           // für Prüfungen: Fahrt angehalten, Bild und Kamera laufen weiter
-    else { readInput(now); simulate(slowmo.t > 0 ? fdt * 0.5 : fdt); }
+    else { readInput(now); simulate(fdt * (1 - 0.5 * slowEase())); }
     if (slowmo.t > 0) slowmo.t -= fdt;
     updateSound(fdt);
     updateCarView(fdt);
@@ -4461,7 +4473,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, boomAt: boomAt, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, ranking: ranking, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, ranking: ranking, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

@@ -134,7 +134,10 @@ Löwe und keine «308» (Peugeot), Startnummer 18.
 Das Auto hat eine Blickrichtung `psi`, eine Fahrtrichtung `theta` und ein Tempo `s` mit Vorzeichen.
 Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie schnell. Es gibt keine Reifenkräfte.
 
-- Drift per gehaltener Taste (Kart-Stil) oder automatisch ab einer Querbeschleunigung (`driftG`).
+- Drift nur automatisch ab einer Querbeschleunigung (`driftG`). Die Drift-Taste (✕, R1, Shift) hat der Benutzer entfernen
+  lassen («die taste muss raus»), samt Regler «Stick-Einfluss im Drift». `readInput()` gibt sie nur noch im
+  Simulationsmodus als Handbremse weiter. Der Code in `arcade.js` (`driftHeld`, `driftRange`, Hüpfer) ist noch da, aber
+  unbenutzt; was unten zur Drift-Taste steht, gilt nur dafür.
 - Im Drift bleibt die Fahrtrichtung um einen Grundwinkel versetzt. «Direktheit im Drift» gibt einen Teil der Drehung
   sofort an die Fahrtrichtung weiter.
 - Die Drift-Taste rastet die Seite ein, auf die der Stick selbst zeigt (`inp.steer`), nicht die der geglätteten Lenkung.
@@ -414,7 +417,7 @@ mal links, mal rechts. Aber immer gleich.»
   links und rechts und zwei in der Mitte, 3.4–7.4 m neben der Mitte. Nicht auf Rampen, Lücken, Brücken, Steilwand,
   Steinfeld, Furt, an Kreuzungen, auf der Startlinie, auf Stücken steiler als 10 % und nicht in Pfützen.
 - Aussehen: dunkle Grundplatte 3.8 m, leuchtende Fläche mit Rahmen und drei Pfeilen in Fahrtrichtung (Canvas-Textur),
-  farbiger Schein am Boden und eine 5 m hohe Lichtsäule (beide additiv, Ebene 1). Die Farbe läuft durch, kurze helle Pulse.
+  farbiger Schein am Boden (additiv, Ebene 1). Die Lichtsäule darüber liess der Benutzer entfernen («Es reicht wenn die leuchten»). Die Farbe läuft durch, kurze helle Pulse.
   Auf der Minikarte als farbige Punkte, erloschen grau.
 - `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt zufällig (je ein Drittel) 3 Raketen,
   ein Schild, eine Lenkrakete oder 3 Minen (je ein Viertel) (Wunsch: «Fährt man über das Power-Up … kommt zufällig: Raketen, Oder Shield … Man kann eins tragen, solange
@@ -434,7 +437,8 @@ Rennen / die in der Lobby dürfen jetzt mitfahren».
   höchstens 180 s oder bis alle im Ziel sind) → `result` (9 s Ergebnis) → nächster Countdown. Leere Strecke: `idle`.
   Sind alle Fahrer weg, startet die Lobby sofort. Zeiten zum Prüfen über Umgebungsvariablen: `COUNT_MS`, `RACE_MS`,
   `RESULT_MS`, `MIN_LAP_MS`.
-- Meldung «race» an alle bei jeder Änderung: `{p: Phase, l: Restzeit ms, no, r: [[Nummer, Runden, Zielzeit, Startplatz]], w: Zahl in der
+- Meldung «race» an alle bei jeder Änderung: `{k: Strecke (veraltete Meldungen nach einem Streckenwechsel ignoriert das Spiel,
+  sonst kam auf der Testfläche ein Countdown), p: Phase, l: Restzeit ms, no, r: [[Nummer, Runden, Zielzeit, Startplatz]], w: Zahl in der
   Lobby, res: Ergebnis}`. Das Spiel meldet «lp» `{lap, ms}` je Runde. Der Dienst nimmt Runden nur der Reihe nach und nicht
   schneller als 15 s je Runde an. Zielzeit misst das Spiel, höchstens 2.5 s neben der Uhr des Diensts.
 - Wer im Countdown kommt, darf noch mit. Startplätze: vier nebeneinander, vorne 30 m nach der Linie (`raceGrid`). Der
@@ -479,6 +483,12 @@ Vorschlägen von Claude «baue alle 10 und spiele sie mir ab».
 - Licht: `boomLight` je Art in Farbe und Stärke, Reichweite 150 m, langsames Nachglühen.
 - Kamera wackelt je Art (`addShake(a, f, dec, up)`, `applyShake`): Rakete kurz und schnell, Lenkrakete lang und tief,
   Mine nach oben. Controller-Vibration über `wallHit`, auf Handys `navigator.vibrate` (nur Android).
+- Ruckeln beim Treffer («bei treffer (explosion auto) rucket es stark») war nicht die Rechenzeit (höchstens 8 ms je Bild bei
+  3000 × 1800), sondern die Kamera: Sie hing starr am Auto und stand mit ihm in einem Bild von 150 km/h still. Jetzt rollt
+  sie aus (`cam.gx/gvx`), fährt zurück und hoch (`cam.back`) und gleitet beim Neustart hin (`cam.blend`). Das Wackeln ist
+  eine weiche Schwingung ohne Zufall je Bild, beim Auto schwächer; die Zeitlupe blendet weich (`slowEase`).
+  Gemessen als grösster Sprung der Kamerageschwindigkeit zwischen zwei Bildern (m/s, 118 Bilder/s), vorher → nachher:
+  Treffer 96 → 20, danach 61 → 14, Neustart 92 → 25. Zum Prüfen: `DS.app.myWreck('Test')`.
 - Zeitlupe beim eigenen Tod (`startSlowmo`): 0.6 s halbe Geschwindigkeit, der Ton dumpf (`DS.Audio.muffle`, Tiefpass vor
   dem Begrenzer).
 - Vorführung: Knopf «Explosionen vorführen» im Panel unter «Ansicht» (`demoBooms`), alle 3.2 s eine Art 28 m vor dem Auto,
@@ -727,7 +737,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=89 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=93 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

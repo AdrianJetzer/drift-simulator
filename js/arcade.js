@@ -5,7 +5,8 @@
  * Im Drift ist der Grip tief und die Fahrtrichtung bleibt um einen Grundwinkel versetzt,
  * dadurch fährt das Auto quer durch die Kurve, ohne sich je wegzudrehen.
  *
- * Drift startet per Taste (gehalten, wie bei Mario Kart) oder automatisch ab einer Querbeschleunigung.
+ * Drift startet automatisch ab einer Querbeschleunigung. Die frühere Drift-Taste (inp.handbrake, gehalten) hat der
+ * Benutzer entfernen lassen: main.js gibt sie im Arcade-Modus nicht mehr weiter, der Code dafür ist noch da.
  * Langes Driften lädt einen Boost in drei Stufen, der beim Beenden des Drifts zündet.
  */
 (function (DS) {
@@ -62,7 +63,7 @@
       gripDrift: p.gripDrift,
       maxAngle: p.maxAngle * RAD,
       driftTurn: p.driftTurn / 100,
-      driftRange: p.driftRange / 100,
+      driftRange: (p.driftRange === undefined ? 100 : p.driftRange) / 100,   // nur für die frühere Drift-Taste
       driftDirect: p.driftDirect / 100,
       driftDrag: p.driftDrag / 100,
       driftFade: Math.max(0.05, p.driftFade),

@@ -8,7 +8,7 @@
  *                  fx {k, d: Zahlen} (Ereignis, zum Beispiel eine abgefeuerte Rakete)
  *   vom Dienst:    me {i, c} (eigene Nummer und Farbe) · roster {list} · join {i, n, c} · bye {i} · nm {i, n}
  *                  s {i, d} · fx {i, k, d} · full {} (Strecke voll)
- *                  race {p, l, no, r, w, res} (Stand des Rennens, siehe raceMsg) */
+ *                  race {k: Strecke, p, l, no, r, w, res} (Stand des Rennens, siehe raceMsg) */
 'use strict';
 const http = require('http');
 const crypto = require('crypto');
@@ -128,7 +128,7 @@ function members(room) { const out = []; clients.forEach(function (c) { if (c.ra
 function raceMsg(room) {
   const r = [];
   room.racers.forEach(function (q, id) { r.push([id, q.laps, q.ms, q.slot]); });
-  return JSON.stringify({ t: 'race', p: room.phase, l: Math.max(0, room.end - Date.now()), no: room.no, r: r,   // r: [Nummer, Runden, Zielzeit, Startplatz]
+  return JSON.stringify({ t: 'race', k: room.track, p: room.phase, l: Math.max(0, room.end - Date.now()), no: room.no, r: r,   // r: [Nummer, Runden, Zielzeit, Startplatz]
     w: members(room).filter(function (c) { return !room.racers.has(c.id); }).length, res: room.phase === 'result' ? room.res : [] });
 }
 function tellRace(room) { const m = raceMsg(room); members(room).forEach(function (c) { send(c, m); }); }

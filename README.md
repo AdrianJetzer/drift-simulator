@@ -25,7 +25,7 @@ sobald eine Taste daran gedrückt wird.
 | Lenken | Linker Stick | A / D oder Pfeiltasten |
 | Gas | R2 | W oder Pfeil hoch |
 | Bremse, Rückwärts | L2 | S oder Pfeil runter |
-| Drift-Taste (Arcade), Handbremse (Simulation) | ✕ oder R1 | Shift |
+| Handbremse (nur Simulation) | ✕ oder R1 | Shift |
 | Rakete abfeuern | □ | Leertaste |
 | Kamera wechseln | △ | C |
 | Zurück zum Start | Options | R |
