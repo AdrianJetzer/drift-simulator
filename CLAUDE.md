@@ -20,8 +20,8 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 - three.js liegt als `vendor/three.min.js` (r159) bei. Das ist die letzte Version mit klassischem Build,
   die Warnung dazu in der Konsole ist harmlos. Nicht aktualisieren.
 - Ton ist vollständig mit Web Audio synthetisiert, es gibt keine Audiodateien.
-- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, main.
-- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen neun erhöhen.
+- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, trees, main.
+- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen zehn erhöhen.
   Die Nummer steht im Spiel halb durchsichtig unten rechts (`#version`, Wunsch: «sonst weiss ich nie, ob ich schon das
   neuste fahre»), `main.js` liest sie aus der eigenen Skriptadresse. Darum bei jeder Änderung erhöhen, auch an `index.html`.
   `cars.js` hängt dieselbe Nummer auch an die Modelle in `models/` (liest sie aus der eigenen Skriptadresse).
@@ -66,6 +66,7 @@ Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io
 | `js/billboards.js` | Fünf auf Canvas gemalte Werbetafeln `DS.Billboards` |
 | `js/glb.js` | Kleiner eigener Lader für `.glb` aus Blender (`DS.loadGLB`) |
 | `js/cars.js` | Das Auto `DS.Cars`: lädt `models/rally.glb`, Ersatzblock, falls das nicht geht |
+| `js/trees.js` | Bäume `DS.Trees`: Laubbaum, Birke, Tanne, Busch |
 | `blender/rally.py` | Baut das Blender-Auto per Skript, schreibt `models/rally.glb` und `blender/rally.blend` |
 | `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Online, Hauptschleife |
 | `deploy/server/relay/relay.js` | Online-Dienst (Node ohne Pakete), läuft auf dem Server als Container `relay` |
@@ -314,6 +315,18 @@ Auf Wunsch «auf der ersten strecke "dirt" section …, das Auto fährt dann dur
   Boden, sonst sieht man die Spritzer auf dem Schlamm nicht. Kein Reifenrauch im Schlamm. Braune Furchen im Sumpf
   und 35 m braune Spuren danach. Gemessen: rund 0.2 ms je Bild für alle Partikel. Ton «Sumpf» in `audio.js`: tiefes, unruhiges Schmatzen (`soundState.mud`).
   Der Controller rüttelt leicht.
+
+## Bäume (`js/trees.js`)
+
+Auf Wunsch «zum abschluss machen wir jetzt noch die Bäume schön» (vorher 190 gleiche Kegel mit sieben Ecken).
+
+- Vier Arten: Laubbaum, Birke, Tanne, Busch. Alles beim Laden gerechnet, keine Dateien. Stamm und Äste, dunkler Kern in der
+  Krone, darum viele Blattflächen mit ausgestanzten Blättern (ein gemaltes Bild für alle, `makeAtlas`).
+- Ein `InstancedMesh` je Art. Normalen zeigen aus der Krone heraus (weiches Licht), die Abendsonne scheint durch die Blätter,
+  leichter Wind im Shader (`DS.Trees.uTime`). Fester Zufall, also immer dieselben Bäume an denselben 190 Stellen wie vorher.
+  Ein Wellenmuster teilt sie in Tannen- und Laubgruppen (`buildWorld()`), dazu Büsche, mindestens 7 m neben der Fahrbahn.
+- Handy: ohne Büsche. Büsche werfen nirgends Schatten. Gemessen am Mac (1280 × 800, noch mit Buschschatten): Bild 1.4 → 1.8 ms.
+  Auf einem echten Handy nicht gemessen.
 
 ## Raketenwerfer (`js/main.js`, `js/audio.js`)
 
@@ -747,7 +760,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=97 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=101 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

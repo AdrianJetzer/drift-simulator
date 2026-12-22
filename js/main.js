@@ -600,17 +600,18 @@
       if (boardSpots.some(function (s) { return Math.hypot(s.x - x, s.y - y) < 16; })) continue;   // keine Bäume in den Werbetafeln
       list.push([x, y, 0.7 + r() * 0.8, r()]);
     }
-    const geo = new THREE.ConeGeometry(2.6, 8, 7); geo.translate(0, 4, 0);
-    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ flatShading: true }), list.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-    list.forEach(function (t, i) {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t[3] * 6.28);
-      m.compose(new THREE.Vector3(t[0], 0, -t[1]), q, new THREE.Vector3(t[2], t[2], t[2]));
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, col.setHSL(0.30 + t[3] * 0.06, 0.45, 0.20 + t[3] * 0.10));
+    // Arten in Gruppen statt bunt gemischt: ein langsames Wellenmuster über dem Gelände teilt Wäldchen ein (js/trees.js)
+    const r2 = rng(4242), r3 = rng(777), spots = [], phone = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);   // Handy: ohne Büsche
+    list.forEach(function (t) {
+      const w = Math.sin(t[0] * 0.013 + 1.3) + Math.sin(t[1] * 0.017 - 0.6) + (r2() - 0.5) * 1.3;
+      const kind = w > 0.35 ? 'tanne' : (r2() < 0.27 ? 'birke' : 'laub');
+      spots.push([t[0], t[1], t[2] * (kind === 'tanne' ? 0.95 : 1), t[3], kind]);
+      for (let k = Math.floor(r3() * 2.6); k > 0; k--) {             // Büsche am Fuss
+        const a = r3() * 6.283, d = 2.2 + r3() * 3.5, x = t[0] + Math.cos(a) * d, y = t[1] + Math.sin(a) * d, z = r3();
+        if (!phone && track.nearest(x, y, tmp).dist > track.width / 2 + 7) spots.push([x, y, 0.6 + 0.7 * z, r3(), 'busch']);
+      }
     });
-    mesh.castShadow = true;
-    world.add(mesh);
+    world.add(DS.Trees.build(spots, rng, SUN_DIR));
   })();
   buildMud();
   buildFord();
@@ -4465,6 +4466,7 @@
     updateHud(fdt);
     if (LIGHT_SHOW) updateLightShow(fdt);
     updateFog(fdt);
+    DS.Trees.uTime.value = (now / 1000) % 3600;      // Wind in den Bäumen
     skyDome.position.copy(camera.position);
     const dropScale = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
     for (let k = 0; k < ALL_DROPS.length; k++) ALL_DROPS[k].mat.uniforms.uScale.value = dropScale;
