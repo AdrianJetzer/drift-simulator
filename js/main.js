@@ -4,6 +4,8 @@
 
   const THREE = window.THREE;
   const $ = function (id) { return document.getElementById(id); };
+  // Version unten rechts: dieselbe Nummer wie ?v=N an den Skripten, kommt aus der eigenen Skriptadresse
+  $('version').textContent = 'v' + (((document.currentScript && /v=(\d+)/.exec(document.currentScript.src)) || [])[1] || '?');
   const clamp = function (x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); };
   const STORE_KEY = 'driftsim.v1';
   const FOV = 45;

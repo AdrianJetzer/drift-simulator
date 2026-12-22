@@ -105,6 +105,7 @@
     // Steht der Stick beim Drücken noch in der Mitte, wartet die Taste, bis er eine Seite zeigt.
     const raw = inp.steer, rawSide = Math.abs(raw) > 0.2 ? (raw < 0 ? 1 : -1) : 0;
     const hold = btn && rawSide !== 0;
+    let wantSwitch = false;                              // Stick verlangt einen Drift zur anderen Seite
     if (!c.drift) {
       const auto = P.autoDrift && latCmd > P.driftG;
       if (s > P.minDrift && Math.abs(st) > 0.2 && (hold || auto)) {
@@ -122,7 +123,8 @@
         if (Math.abs(st) > 0.2 && latCmd >= 0.5 * P.driftG) {
           const nd = st < 0 ? 1 : -1;
           // Die Seite wechselt erst, wenn das Auto durch das Gegenlenken gerade steht; bis dahin fängt es den Drift ab
-          if (nd !== c.driftDir && Math.abs(c.off) < 1.5 * RAD) { c.swT = P.driftSwitch; c.driftDir = nd; }
+          wantSwitch = nd !== c.driftDir;
+          if (wantSwitch && Math.abs(c.off) < 1.5 * RAD) { c.swT = P.driftSwitch; c.driftDir = nd; wantSwitch = false; }
         }
         c.exitT = latCmd < 0.5 * P.driftG ? c.exitT + dt : 0;
         if (c.exitT > 0.25 || s < P.minDrift * 0.6) endDrift(c, P);
@@ -164,23 +166,22 @@
     // die Karosserie gerade dreht, nicht die Fahrtrichtung. Gilt nicht, wenn die Drift-Seite schon gewechselt hat.
     const offSide = Math.sign(c.off);
     const counter = !c.driftHeld && offSide !== 0 && (!c.drift || c.driftDir === offSide) ? clamp(st * offSide / P.counterFull, 0, 1) : 0;
-    if (counter > 0) { offT *= 1 - counter; c.caught = true; }
+    if (counter > 0) c.caught = true;
     // abgefangen: der Winkel wächst nicht wieder, bis man wieder deutlich in den Drift lenkt oder die Seite wechselt
     if (c.caught) {
       if (st * offSide < -0.3 || c.swT > 0) c.caught = false;
       else if (Math.abs(offT) > Math.abs(c.off)) offT = c.off;
     }
-    const offBefore = c.off;
-    if (counter > 0) {                               // weich: nimmt mit dem Gegenlenken zu und läuft am Ende aus
-      c.cr = Math.min(P.counterRate * clamp(counter * 1.5, 0, 1), (c.cr || 0) + 4 * dt);   // Rate wächst weich an
-      const r = Math.min(c.cr, swLim);
-      c.off += clamp((offT - c.off) * Math.min(1, 5 * dt), -r * dt, r * dt);
-    } else {
-      c.cr = 0;
-      const offRate = Math.min(2.5, swLim);
-      c.off += clamp(offT - c.off, -offRate * dt, offRate * dt);
-    }
-    if (counter > 0) c.psi += c.off - offBefore;      // die Nase dreht in die Fahrtrichtung, die Fahrtrichtung bleibt
+    // Das normale Ausklingen läuft immer. Es darf nicht vom Gegenlenken abhängen: Die geglättete Lenkung wird nach dem
+    // Loslassen nie ganz 0, sonst bliebe das Auto für immer schräg hängen (Fehler in v76).
+    const offRate = Math.min(2.5, swLim);
+    c.off += clamp(offT - c.off, -offRate * dt, offRate * dt);
+    if (counter > 0) {                               // das Abfangen kommt dazu: weich an- und auslaufend
+      c.cr = Math.min(P.counterRate * clamp(counter * 1.5, 0, 1), (c.cr || 0) + 4 * dt);
+      const r = Math.min(c.cr, swLim), goal = wantSwitch ? 0 : offT * (1 - counter);
+      const d = clamp((goal - c.off) * Math.min(1, 5 * dt), -r * dt, r * dt);
+      if (d * offSide < 0) { c.off += d; c.psi += d; }   // die Nase dreht in die Fahrtrichtung, die Fahrtrichtung bleibt
+    } else c.cr = 0;
     // Direktheit: ein Teil der Drehung geht im Drift sofort in die Fahrtrichtung, der Bogen folgt dem Stick ohne Verzug.
     // Beim Gegenlenken und am Anfang eines Seitenwechsels nicht: dort dreht zuerst die Karosserie, die Fahrtrichtung folgt.
     c.theta += omega * dt * P.driftDirect * dk * (1 - counter) * swU * swU;

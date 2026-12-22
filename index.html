@@ -112,6 +112,10 @@
 
   /* Touch-Steuerung (Handy, Tablet): erscheint mit body.touch */
   #touchUI, #rotateHint { display: none; }
+  #version {
+    position: absolute; right: calc(8px + env(safe-area-inset-right)); bottom: calc(4px + env(safe-area-inset-bottom)); z-index: 2;
+    font-size: 12px; color: #fff; opacity: 0.45; text-shadow: 0 1px 2px rgba(0,0,0,0.7); pointer-events: none;
+  }
   body.touch { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   body.touch #stage { touch-action: none; }
   body.touch #touchUI { display: block; }
@@ -183,6 +187,7 @@
       <button id="tGas" class="tb">Gas</button>
     </div>
     <div id="rotateHint">Handy quer halten</div>
+    <div id="version"></div>
 
     <div id="stageButtons">
       <button id="btnReset" title="Auto zurück an den Start (R)">Zurück zum Start</button>
@@ -274,14 +279,14 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=76"></script>
-<script src="js/physics.js?v=76"></script>
-<script src="js/arcade.js?v=76"></script>
-<script src="js/track.js?v=76"></script>
-<script src="js/audio.js?v=76"></script>
-<script src="js/billboards.js?v=76"></script>
-<script src="js/glb.js?v=76"></script>
-<script src="js/cars.js?v=76"></script>
-<script src="js/main.js?v=76"></script>
+<script src="js/params.js?v=78"></script>
+<script src="js/physics.js?v=78"></script>
+<script src="js/arcade.js?v=78"></script>
+<script src="js/track.js?v=78"></script>
+<script src="js/audio.js?v=78"></script>
+<script src="js/billboards.js?v=78"></script>
+<script src="js/glb.js?v=78"></script>
+<script src="js/cars.js?v=78"></script>
+<script src="js/main.js?v=78"></script>
 </body>
 </html>

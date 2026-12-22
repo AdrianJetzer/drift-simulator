@@ -22,6 +22,8 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 - Ton ist vollständig mit Web Audio synthetisiert, es gibt keine Audiodateien.
 - Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, main.
 - Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen neun erhöhen.
+  Die Nummer steht im Spiel halb durchsichtig unten rechts (`#version`, Wunsch: «sonst weiss ich nie, ob ich schon das
+  neuste fahre»), `main.js` liest sie aus der eigenen Skriptadresse. Darum bei jeder Änderung erhöhen, auch an `index.html`.
   `cars.js` hängt dieselbe Nummer auch an die Modelle in `models/` (liest sie aus der eigenen Skriptadresse).
   Sonst mischt der Browser beim Neuladen alte und neue Dateien aus dem Zwischenspeicher (so geschehen: neue `main.js`
   mit alter `params.js`, ein neuer Regler fehlte und das Auto rechnete mit NaN).
@@ -159,6 +161,10 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
   Gemessen in Node (120 km/h, Linksdrift, dann rechts): Stick 0.2 dreht die Nase in rund 0.7 s von 23° auf 3° gerade,
   höchstens 56 °/s, die Fahrtrichtung bleibt fast ruhig. Grösster Ruck wie vorher (2.3 k°/s²). Drift ohne Gegenlenken
   und Slalom unverändert (gleiche Endlage). Prüfskripte lagen im Scratchpad (`arc/left.js`, `flip.js`, `same.js`).
+- Behobener Fehler (v=76/77, «das auto bleibt mit einem kleinen drift hängen … mini Drift geradeaus»): Das Ausklingen von
+  `off` hing an der Stärke des Gegenlenkens. `steerS` wird nach dem Loslassen nie ganz 0, also klang der Winkel nie aus.
+  Jetzt läuft das normale Ausklingen immer, das Abfangen kommt nur dazu. Bei Änderungen am Drift prüfen: Zufallsfahrten in
+  Node, am Ende 4 s Stick auf genau 0, der Restwinkel `psi − theta` muss 0 sein (400 Fahrten: vorher 32 schräg, jetzt 0).
 - Gas weg bremst von selbst wie ein Elektroauto (`regen`).
 - Boost in drei Stufen durch langes Driften. Im Standard ist `boost` 0 und damit aus.
 
@@ -668,7 +674,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=76 ist auf dem Server (23.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=78 ist auf dem Server (23.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.
