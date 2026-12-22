@@ -82,7 +82,7 @@
     // 25 m gerade nach der Kurve. Man fliegt über die Linie mitten durch die Lichtshow und landet auf der Start-Ziel-Geraden
     // (ein Sprung ohne Lücke wie auf der Achterbahn).
     return {
-      dense: dense, jumps: [{ s: L - 20, ramp: 20, height: 6, gap: 0, land: 0, landH: 0 }], banks: [],
+      dense: dense, jumps: [{ s: L - 20, ramp: 20, height: 6, gap: 0, land: 0, landH: 0, fog: true }], banks: [],
       dirt: [{ s0: sAt[RALLY0 * 40] - 6, s1: sAt[(RALLY1 - 1) * 40] + 10 }],
       rocks: [{ s0: L - 405, s1: L - 315 }],      // Steinfeld: Schotter und Steine in allen Grössen
       fords: [{ s0: F0, s1: F1, level: 0.36 }],
@@ -293,7 +293,7 @@
       }
       return {
         start: (lip - nR + N) % N, lip: lip % N, gapEnd: (lip + nG) % N, end: (lip + nG + nL) % N,
-        height: jd.height, landH: jd.landH, gapLen: nG * ds
+        height: jd.height, landH: jd.landH, gapLen: nG * ds, fog: !!jd.fog
       };
     });
     made.banks.forEach(function (bd) {

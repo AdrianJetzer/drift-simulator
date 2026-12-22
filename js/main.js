@@ -54,7 +54,7 @@
     rumble: saved.rumble !== false,
     marks: saved.marks !== false,
     puddles: saved.puddles !== false,
-    panelHidden: !!saved.panelHidden,
+    panelHidden: true,                             // Einstellungen zu Beginn eingeklappt (Wunsch des Benutzers)
     name: cleanName(saved.name) || ('Fahrer ' + (10 + Math.floor(Math.random() * 90))),   // Name im Online-Modus
     track: 0                                       // und auf dem Rundkurs; gewechselt wird im Spiel
   };
@@ -579,9 +579,10 @@
   buildMud();
   buildFord();
   buildRocks();
-  buildLightShow();
+  if (LIGHT_SHOW) buildLightShow();
   buildPuddles();
   buildPads();
+  buildFogBank();
   }
 
   // ------------------------------------------------------------------ Lichtshow an Start und Ziel
@@ -610,6 +611,7 @@
   const showMetal = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.45, metalness: 0.7, envMapIntensity: 0.8 });
   const showDark = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.6, metalness: 0.3 });
   let laserMesh = null, spotMesh = null;
+  const LIGHT_SHOW = false;                      // der Benutzer liess die Scanner wieder ausbauen («die Scanner fliegen wieder raus»)
   function buildLightShow() {
     SHOW.fixtures = []; laserMesh = null; spotMesh = null;
     const N = track.N, hw = track.width / 2, g = new THREE.Group();
@@ -1199,6 +1201,104 @@
     }
   }
 
+  // ------------------------------------------------------------------ Nebel auf der Lippe des Ziel-Kickers
+  /* Wunsch: «dichten Nebel beim Zielsprung, so dass man nicht sieht … nur ganz oben beim Kicker (Lippe) ein paar Meter
+   * dick». Eine Nebelbank aus weichen Wolken (Sprites) sitzt auf der Kante: von FOG.a0 bis FOG.a1 Meter um die Lippe
+   * entlang der Strecke, quer FOG.half Meter, in der Höhe von FOG.z0 bis FOG.z1 um die Kantenhöhe. Von der Rampe aus sieht
+   * man die Landung nicht. Wer durchfährt, schiebt die Wolken zur Seite, und solange die Kamera drin steckt, wird das
+   * ganze Bild weiss (fogVeil). Nur bei Sprüngen mit fog: true (Rundkurs, Ziel-Kicker). */
+  const FOG = { a0: -4.5, a1: 1.5, half: 13, z0: -3.2, z1: 4.5, puffs: 110, soft: 1.8 };
+  const fogGroup = new THREE.Group();
+  let fogBank = null;
+  const fogTex = (function () {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), r = rng(9091);
+    for (let k = 0; k < 14; k++) {                   // mehrere weiche Flecken: wolkiger Rand
+      const x = 64 + (r() - 0.5) * 44, y = 64 + (r() - 0.5) * 44, rad = 22 + r() * 30;
+      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, 'rgba(255,255,255,0.42)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    }
+    const t = new THREE.CanvasTexture(c); return t;
+  })();
+  function buildFogBank() {
+    fogBank = null;
+    world.add(fogGroup);
+    fogGroup.clear();
+    const j = track.jumps.find(function (q) { return q.fog; });
+    if (!j) return;
+    const i = j.lip, tx = track.tx[i], ty = track.ty[i], h = j.height, r = rng(5150 + ui.track);
+    const fb = { x: track.px[i], y: track.py[i], tx: tx, ty: ty, h: h, puffs: [] };
+    for (let k = 0; k < FOG.puffs; k++) {
+      const a = FOG.a0 + r() * (FOG.a1 - FOG.a0), lat = (r() * 2 - 1) * (FOG.half - 2), z = h + FOG.z0 + 0.6 + Math.pow(r(), 1.4) * (FOG.z1 - FOG.z0 - 1.2);
+      const x = fb.x + tx * a - ty * lat, y = fb.y + ty * a + tx * lat, size = 5 + r() * 6;
+      const shade = 0.86 + r() * 0.1;
+      const mat = new THREE.SpriteMaterial({ map: fogTex, color: new THREE.Color(shade, shade * 0.97, shade * 0.94), transparent: true,
+        depthWrite: false, opacity: 0.55 + r() * 0.3, rotation: r() * 6.28 });
+      const sp = new THREE.Sprite(mat);
+      sp.scale.set(size, size * 0.8, 1);
+      sp.position.set(x, z, -y);
+      sp.renderOrder = 4;
+      fogGroup.add(sp);
+      fb.puffs.push({ sp: sp, x: x, y: y, z: z, ox: 0, oy: 0, oz: 0, vx: 0, vy: 0, vz: 0, spin: (r() - 0.5) * 0.15, ph: r() * 6.28, op: mat.opacity });
+    }
+    fogBank = fb;
+  }
+  // Schleier vor der Kamera, solange sie im Nebel steckt (Bildschirmfläche, eigener Shader mit wandernden Schwaden)
+  const fogVeil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { uAlpha: { value: 0 }, uTime: { value: 0 }, uColor: { value: new THREE.Color(0xe6ded4) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: [
+      'uniform float uAlpha; uniform float uTime; uniform vec3 uColor; varying vec2 vUv;',
+      'float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+      'float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+      '  return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }',
+      'void main() {',
+      '  if (uAlpha < 0.003) discard;',
+      '  vec2 p = vUv * vec2(5.0, 3.0);',
+      '  float w = 0.6 * n(p + vec2(uTime * 0.9, uTime * 0.3)) + 0.4 * n(p * 2.1 - vec2(uTime * 1.4, 0.0));',
+      '  gl_FragColor = vec4(uColor * (0.92 + 0.12 * w), clamp(uAlpha * (0.82 + 0.3 * w), 0.0, 1.0));',
+      '}'].join('\n'),
+    transparent: true, depthTest: false, depthWrite: false
+  }));
+  fogVeil.frustumCulled = false; fogVeil.renderOrder = 1000; fogVeil.layers.set(1);
+  scene.add(fogVeil);
+  const fogSm = function (v, e0, e1) { const t = clamp((v - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+  function fogInside(x, y, z, soft) {               // 0..1: wie tief ein Punkt in der Nebelbank steckt
+    const fb = fogBank, dx = x - fb.x, dy = y - fb.y;
+    const a = dx * fb.tx + dy * fb.ty, lat = -dx * fb.ty + dy * fb.tx, hz = z - fb.h;
+    return fogSm(a, FOG.a0 - soft, FOG.a0 + soft) * (1 - fogSm(a, FOG.a1 - soft, FOG.a1 + soft))
+      * (1 - fogSm(Math.abs(lat), FOG.half - soft, FOG.half + soft))
+      * fogSm(hz, FOG.z0 - soft, FOG.z0 + soft) * (1 - fogSm(hz, FOG.z1 - soft, FOG.z1 + soft));
+  }
+  function updateFog(dt) {
+    const u = fogVeil.material.uniforms;
+    u.uTime.value += dt;
+    if (!fogBank) { u.uAlpha.value = 0; return; }
+    const t = u.uTime.value;
+    // Wolken: langsam drehen und wabern, das Auto schiebt sie beim Durchfahren zur Seite, danach ziehen sie zurück
+    for (let k = 0; k < fogBank.puffs.length; k++) {
+      const p = fogBank.puffs[k];
+      const dx = p.x + p.ox - car.x, dy = p.y + p.oy - car.y, dz = p.z + p.oz - (car.z + 0.8), d = Math.hypot(dx, dy, dz);
+      if (d < 6 && car.speed > 3) {
+        const f = (6 - d) / 6 * car.speed * 0.9 * dt / Math.max(d, 0.5);
+        p.vx += dx * f + car.vx * 0.15 * dt * (6 - d); p.vy += dy * f + car.vy * 0.15 * dt * (6 - d); p.vz += dz * f * 0.6;
+      }
+      const damp = Math.exp(-dt * 1.8);
+      p.vx = (p.vx - p.ox * 0.6 * dt) * damp; p.vy = (p.vy - p.oy * 0.6 * dt) * damp; p.vz = (p.vz - p.oz * 0.6 * dt) * damp;
+      p.ox += p.vx * dt; p.oy += p.vy * dt; p.oz += p.vz * dt;
+      p.sp.position.set(p.x + p.ox + Math.sin(t * 0.4 + p.ph) * 0.4, p.z + p.oz + Math.sin(t * 0.3 + p.ph * 2) * 0.25, -(p.y + p.oy));
+      p.sp.material.rotation += p.spin * dt;
+      const away = Math.min(1, Math.hypot(p.ox, p.oy, p.oz) / 8);    // weit weggeschobene Wolken werden dünner
+      p.sp.material.opacity = p.op * (1 - 0.7 * away);
+    }
+    // Kamera im Nebel: Bild wird weiss
+    // sofort weiss, danach klingt der Schleier in rund einer halben Sekunde aus (Nebel hängt noch vor der Kamera)
+    const cp = camera.position, inside = Math.min(0.97, 2.2 * fogInside(cp.x, -cp.z, cp.y, 1.2));
+    u.uAlpha.value = Math.max(inside, u.uAlpha.value * Math.exp(-dt * 3.5));
+    if (u.uAlpha.value < 0.003) u.uAlpha.value = 0;
+  }
+
   buildWorld();
 
   // ------------------------------------------------------------------ Auto
@@ -1500,14 +1600,16 @@
       // Aufsammeln: Auto über der Platte, am Boden
       const dx = car.x - p.x, dy = car.y - p.y, al = dx * p.ux + dy * p.uy, la = -dx * p.uy + dy * p.ux;
       if (!car.air && !car.loop && Math.abs(al) < PAD.half + 1.7 && Math.abs(la) < PAD.half + 0.8 && Math.abs(car.z - p.h) < 1.2) {
-        if (ammo > 0 || shield.held) {               // Platz besetzt: erst das Power-Up benutzen
+        if (ammo > 0 || shield.held || homing.held) {  // Platz besetzt: erst das Power-Up benutzen
           const now = performance.now();
-          if (now - noAmmoT > 2500) { noAmmoT = now; flash(shield.held ? 'Erst das Schild einschalten' : 'Erst alle Raketen abfeuern'); }
+          if (now - noAmmoT > 2500) { noAmmoT = now; flash(shield.held ? 'Erst das Schild einschalten' : homing.held ? 'Erst die Lenkrakete abfeuern' : 'Erst alle Raketen abfeuern'); }
           continue;
         }
         p.off = PAD.off;
-        if (Math.random() < 0.5) { ammo = PAD.give; flash('+' + PAD.give + ' Raketen'); }
-        else { shield.held = true; flash('Schild! Mit Leertaste einschalten'); }
+        const pick = Math.random();
+        if (pick < 1 / 3) { ammo = PAD.give; flash('+' + PAD.give + ' Raketen'); }
+        else if (pick < 2 / 3) { shield.held = true; flash('Schild! Mit Leertaste einschalten'); }
+        else { homing.held = true; flash('Lenkrakete! Sie jagt das nächste Auto vor dir'); }
         DS.Audio.pickup();
         wallHit = Math.max(wallHit, 2.5);
         hud.ammoGot = true;
@@ -1639,7 +1741,7 @@
   }
 
   function explode(m, hx, hy, hz) {
-    m.slot.busy = false; m.slot.g.position.y = -500;
+    m.slot.busy = false; m.slot.g.position.y = -500; m.slot.g.scale.setScalar(1);
     missiles.splice(missiles.indexOf(m), 1);
     boomAt(hx, hy, hz);
   }
@@ -1687,6 +1789,115 @@
     }
   }
 
+  // ------------------------------------------------------------------ Lenkrakete (Power-Up)
+  /* Wunsch: «cruise missile, sie geht nach vorne, und verfolgt das nächste Auto und zerstört es. Die Missile fährt also die
+   * Strecke ab (schneller als die Autos) … wenn man alleine fährt, dann zerstört man so sich selber».
+   * Sie fliegt entlang der Strecke (Weg s, seitlich n, 60 cm über der Fahrbahn, auch über Rampen und in der Steilwand),
+   * mit HOM.speed. Ziel ist das nächste Auto vor ihr auf der Strecke, auch das eigene, sobald sie HOM.arm Meter weit
+   * geflogen ist. Liegt das Ziel bis HOM.track Meter vor ihr, rückt sie seitlich auf seine Spur, ab HOM.near Meter fliegt sie
+   * direkt darauf zu. Treffer entscheidet wie bei der Rakete der Schütze, ein Schild wehrt sie ab. Nach HOM.life Sekunden
+   * explodiert sie von selbst. */
+  const HOM = { speed: 100, accel: 55, arm: 80, track: 220, near: 40, life: 90, hit: 2.0 };
+  const homing = { held: false };
+  const hNear = { dist: 0, idx: 0, seg: 0, t: 0, nx: 0, ny: 0 };
+  function latAt(i, x, y) { return -(x - track.px[i]) * track.ty[i] + (y - track.py[i]) * track.tx[i]; }
+  function homingPlace(m) {                          // Lage aus Weg und Seite
+    const N = track.N, ds = track.ds, L = N * ds;
+    m.s = ((m.s % L) + L) % L;
+    const u = m.s / ds, i = Math.floor(u) % N, f = u - Math.floor(u), j = (i + 1) % N;
+    const tx = track.tx[i] + (track.tx[j] - track.tx[i]) * f, ty = track.ty[i] + (track.ty[j] - track.ty[i]) * f;
+    const px = track.px[i] + (track.px[j] - track.px[i]) * f, py = track.py[i] + (track.py[j] - track.py[i]) * f;
+    m.x = px - ty * m.n; m.y = py + tx * m.n;
+    let h = m.hRoad || 0;
+    if (track.hasHeight && !track.gap[i]) h = track.hAt(i, 0, m.n) * (1 - f) + track.hAt(i, 1, m.n) * f;
+    m.hRoad = h;
+    return Math.atan2(ty, tx);
+  }
+  function fireHoming() {
+    const slot = missilePool.find(function (p) { return !p.busy; });
+    if (!slot) return false;
+    homing.held = false;
+    track.nearest(car.x, car.y, hNear, car.z);
+    const c = Math.cos(car.psi), s = Math.sin(car.psi), vf = Math.max(0, car.vx * c + car.vy * s);
+    const i = hNear.idx;
+    const m = { slot: slot, homing: true, s: i * track.ds + 3, n: clamp(latAt(i, car.x, car.y), -8, 8), x: car.x + c * 2.35, y: car.y + s * 2.35,
+      z: car.z + 0.78, dir: car.psi, v: vf + 10, vz: 0, t: 0, lit: false, acc: 0, dist: 0, warned: false };
+    slot.busy = true; slot.g.scale.setScalar(1.3);
+    missiles.push(m);
+    fireCool = MSL.cool;
+    for (let k = 0; k < 20; k++) trailSmoke.emit(m.x, m.y, m.z, car.vx * 0.4 + (Math.random() - 0.5) * 3, car.vy * 0.4 + (Math.random() - 0.5) * 3,
+      Math.random() * 1.5, 0.3 + Math.random() * 0.3, 0.8 + Math.random() * 0.8, 0.35);
+    susp.pv += 0.5; susp.hv -= 0.4;
+    wallHit = Math.max(wallHit, 3); camShake = Math.max(camShake, 0.08);
+    DS.Audio.launch(1);
+    flash('Lenkrakete los!');
+    netSend({ t: 'fx', k: 'h', d: [r3(m.s), r3(m.n), r3(m.z), r3(m.v)] });
+    return true;
+  }
+  function remoteHoming(d, owner) {
+    const slot = missilePool.find(function (p) { return !p.busy; });
+    if (!slot) return;
+    const m = { slot: slot, homing: true, remote: true, owner: owner, s: d[0], n: d[1], z: d[2], v: d[3], vz: 0, dir: 0, t: 0, lit: false,
+      acc: 0, dist: 0, warned: false, x: 0, y: 0 };
+    m.dir = homingPlace(m);
+    slot.busy = true; slot.g.scale.setScalar(1.3);
+    missiles.push(m);
+    const dist = Math.hypot(m.x - car.x, m.y - car.y);
+    if (dist < 200) DS.Audio.launch(clamp(1 - dist / 200, 0.1, 1) * 0.8);
+  }
+  // Ein Schritt: Ziel suchen, fliegen, Treffer prüfen. Gibt true zurück, wenn sie explodiert.
+  function homingStep(m, dt) {
+    const N = track.N, ds = track.ds, L = N * ds;
+    m.v = Math.min(HOM.speed, m.v + HOM.accel * dt);
+    m.dist += m.v * dt;
+    const armed = m.dist > HOM.arm;
+    // Ziel: das nächste Auto vor der Rakete auf der Strecke (kurz hinter ihr zählt auch, sonst verliert sie es beim Treffen)
+    let best = null, bd = 1e9;
+    const consider = function (x, y, z, who, r) {
+      track.nearest(x, y, hNear, z);
+      let d = hNear.idx * ds - m.s;
+      d = ((d % L) + L) % L; if (d > L - 12) d -= L;
+      if (d < bd) { bd = d; best = { x: x, y: y, z: z, who: who, r: r, lat: latAt(hNear.idx, x, y), d: d }; }
+    };
+    const meOwner = !m.remote;
+    if (!car.loop && wreck.t <= 0 && wreck.shield <= 0 && (armed || !meOwner)) consider(car.x, car.y, car.z, 'me', null);
+    net.remotes.forEach(function (r) {
+      if (!r.visible || r.target.alive === false) return;
+      if (r.id === m.owner && !armed) return;          // das Auto des Schützen erst, wenn sie weit genug weg ist
+      consider(r.target.x, r.target.y, r.target.z - 0.6, r.id, r);
+    });
+    const z0 = m.z;
+    if (best && bd < HOM.near) {                         // nah: direkt darauf zu
+      const tx = best.x - m.x, ty = best.y - m.y, tz = best.z + 0.6 - m.z, d = Math.hypot(tx, ty, tz) || 1;
+      const step = Math.min(d, m.v * dt);
+      m.x += tx / d * step; m.y += ty / d * step; m.z += tz / d * step;
+      m.dir = Math.atan2(ty, tx);
+      track.nearest(m.x, m.y, hNear, m.z);
+      m.s = hNear.idx * ds; m.n = latAt(hNear.idx, m.x, m.y);
+    } else {                                             // sonst der Strecke entlang, seitlich auf die Spur des Ziels
+      m.s += m.v * dt;
+      const want = best && bd < HOM.track ? clamp(best.lat, -9, 9) : m.n * Math.exp(-dt * 0.3);
+      m.n += clamp(want - m.n, -7 * dt, 7 * dt);
+      m.dir = homingPlace(m);
+      m.z += (m.hRoad + 0.6 - m.z) * Math.min(1, dt * 14);
+    }
+    m.vz = (m.z - z0) / Math.max(dt, 1e-3);
+    if (!best) return false;
+    // Warnung, wenn sie hinter mir her ist
+    if (best.who === 'me' && bd < 150 && !m.warned) { m.warned = true; flash('Achtung: Lenkrakete hinter dir!'); }
+    // Treffer
+    if (Math.hypot(best.x - m.x, best.y - m.y, best.z + 0.6 - m.z) > HOM.hit) return false;
+    if (m.remote) return false;                          // fremde Lenkrakete: der Schütze meldet den Treffer
+    if (best.who === 'me') {
+      if (shield.on > 0) { shieldMat.uniforms.uHit.value = 1; flash('Schild hält!'); return true; }
+      netSend({ t: 'fx', k: 'hit', d: [net.id, r3(m.x), r3(m.y), r3(m.z)] });
+      myWreck('der eigenen Lenkrakete');
+      return true;
+    }
+    best.r.target.onHit(m);
+    return true;
+  }
+
   function updateMissiles(dt) {
     fireCool = Math.max(0, fireCool - dt);
     const hw = track.width / 2;
@@ -1700,7 +1911,8 @@
       }
       if (m.lit) m.v = Math.min(MSL.speed, m.v + MSL.accel * dt);
       let exploded = false;
-      const steps = Math.max(1, Math.ceil(m.v * dt / 0.5)), h = dt / steps;
+      if (m.homing) exploded = homingStep(m, dt);
+      const steps = m.homing ? 0 : Math.max(1, Math.ceil(m.v * dt / 0.5)), h = dt / Math.max(1, steps);
       for (let k = 0; k < steps && !exploded; k++) {
         let gh = 0, gap = false;
         if (track.hasHeight) { track.surface(m.x, m.y, surfM, m.z); gh = surfM.h; gap = surfM.gap; }
@@ -1718,7 +1930,7 @@
           if (Math.hypot(tg.x - m.x, tg.y - m.y, (tg.z || 0) - m.z) < (tg.r || 1.5)) { if (tg.onHit) tg.onHit(m); exploded = true; break; }
         }
       }
-      if (exploded || m.t > MSL.life) { explode(m, m.x, m.y, m.z); continue; }
+      if (exploded || m.t > (m.homing ? HOM.life : MSL.life)) { explode(m, m.x, m.y, m.z); continue; }
       const g = m.slot.g;
       g.position.set(m.x, m.z, -m.y);
       g.rotation.set(0, m.dir, Math.atan2(m.vz, Math.max(m.v, 1)));
@@ -1912,6 +2124,7 @@
     else if (e.code === 'KeyT') setTrack(ui.track + 1);
     else if (e.code === 'KeyC') toggleCam();
     else if (e.code === 'KeyH') togglePanel();
+    else if (e.code === 'KeyF') toggleFull();
     else if (e.code === 'KeyM') toggleSound();
   });
   window.addEventListener('keyup', function (e) { keys[e.code] = false; });
@@ -1928,6 +2141,65 @@
     return best;
   }
 
+  // ------------------------------------------------------------------ Touch-Steuerung (Handy, Tablet)
+  /* Schaltet sich auf Geräten mit Touchscreen von selbst ein (grober Zeiger laut Browser), sonst bei der ersten Berührung.
+   * Links ein Stick zum Lenken (nur waagrecht, Daumen), rechts Gas, Bremse, Drift und Power-Up. Jedes Feld folgt seinem
+   * eigenen Finger (Pointer Events mit Capture), mehrere Finger gleichzeitig gehen. Hochkant erscheint ein Hinweis. */
+  const touch = { on: false, steer: 0, gas: 0, brake: 0, drift: false };
+  function touchEnable() { if (touch.on) return; touch.on = true; document.body.classList.add('touch'); }
+  if ((window.matchMedia && matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints > 0 && 'ontouchstart' in window)) touchEnable();
+  window.addEventListener('touchstart', touchEnable, { passive: true });
+  (function () {
+    const stick = $('tStick'), knob = $('tKnob');
+    let R = 58;
+    let sid = null, cx = 0;
+    const move = function (e) {
+      const dx = clamp(e.clientX - cx, -R, R);
+      knob.style.transform = 'translateX(' + dx + 'px)';
+      let s = dx / R;
+      s = Math.abs(s) < 0.06 ? 0 : (s - Math.sign(s) * 0.06) / 0.94;
+      touch.steer = s;
+    };
+    stick.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); sid = e.pointerId;
+      try { stick.setPointerCapture(sid); } catch (err) { /* ältere Browser */ }
+      const r = stick.getBoundingClientRect(); cx = r.left + r.width / 2; R = Math.min(58, r.width / 2 - 8); move(e);
+    });
+    stick.addEventListener('pointermove', function (e) { if (e.pointerId === sid) move(e); });
+    const end = function (e) { if (e.pointerId !== sid) return; sid = null; touch.steer = 0; knob.style.transform = ''; };
+    stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
+    const btn = function (id, down, up) {
+      const el = $(id);
+      el.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        try { el.setPointerCapture(e.pointerId); } catch (err) { /* ältere Browser */ }
+        el.classList.add('on'); down();
+      });
+      const u = function () { el.classList.remove('on'); if (up) up(); };
+      el.addEventListener('pointerup', u); el.addEventListener('pointercancel', u);
+      el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    };
+    btn('tGas', function () { touch.gas = 1; }, function () { touch.gas = 0; });
+    btn('tBrake', function () { touch.brake = 1; }, function () { touch.brake = 0; });
+    btn('tDrift', function () { touch.drift = true; }, function () { touch.drift = false; });
+    btn('tItem', function () { wantFire = true; });
+  })();
+
+  // Vollbild (Knopf «Vollbild», Taste F). Auf dem Handy dreht es danach wenn möglich ins Querformat (Android).
+  function fullElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fullSupported() {
+    const d = document.documentElement;
+    return !!(d.requestFullscreen || d.webkitRequestFullscreen) && document.fullscreenEnabled !== false;
+  }
+  function toggleFull() {
+    const d = document.documentElement;
+    if (fullElement()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+    const req = d.requestFullscreen || d.webkitRequestFullscreen;
+    if (!req) return;
+    const p = req.call(d, { navigationUI: 'hide' });
+    const lock = function () { if (touch.on && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {}); };
+    if (p && p.then) p.then(lock).catch(function () {}); else lock();
+  }
   function readInput(now) {
     if (wantFire) { wantFire = false; useItem(); }
     let steer = 0, thr = 0, brk = 0, hb = false;
@@ -1936,6 +2208,11 @@
     if (keys.ArrowUp || keys.KeyW) thr = 1;
     if (keys.ArrowDown || keys.KeyS) brk = 1;
     if (keys.ShiftLeft || keys.ShiftRight) hb = true;
+    if (touch.on) {                                 // Touch-Steuerung
+      const s = (1 - P.expo) * touch.steer + P.expo * touch.steer * touch.steer * touch.steer;
+      if (Math.abs(s) > Math.abs(steer)) steer = s;
+      thr = Math.max(thr, touch.gas); brk = Math.max(brk, touch.brake); hb = hb || touch.drift;
+    }
 
     const g = getPad();
     if (g) {
@@ -1999,7 +2276,10 @@
   function resetCar() {
     placeCar(4);
     ammo = 0;                                       // Raketen gibt es erst auf den Platten
-    wreck.t = 0; wreck.shield = 0; shield.held = false; shield.on = 0;
+    wreck.t = 0; wreck.shield = 0; shield.held = false; shield.on = 0; homing.held = false;
+    missiles.filter(function (m) { return !m.remote; }).forEach(function (m) {   // eigene Raketen weg, auch die Lenkrakete
+      m.slot.busy = false; m.slot.g.position.y = -500; m.slot.g.scale.setScalar(1); missiles.splice(missiles.indexOf(m), 1);
+    });
     lap.running = false; lap.time = 0; lap.mid = false; lap.prevIdx = 4;
   }
   let flashT = 0;
@@ -2023,7 +2303,7 @@
     skid.clear(); smoke.clear(); sparks.clear(); splash.clear(); spray.clear(); foam.clear(); drops.clear(); mist.clear(); mudDrops.clear();
     mudClumps.clear(); mudMist.clear();
     missiles.slice().forEach(function (m) { m.slot.busy = false; m.slot.g.position.y = -500; }); missiles.length = 0;
-    ammo = 0; padSparks.clear(); shield.held = false; shield.on = 0;
+    ammo = 0; padSparks.clear(); shield.held = false; shield.on = 0; homing.held = false;
     boomFx.forEach(function (f) { f.clear(); });
     for (let k = 0; k < SCORCH_MAX; k++) scorch.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0));
     scorch.instanceMatrix.needsUpdate = true;
@@ -2111,6 +2391,10 @@
     $('btnTrack').addEventListener('click', function () { setTrack(ui.track + 1); $('btnTrack').blur(); });
     updateTrackButton();
     $('btnPanel').addEventListener('click', togglePanel);
+    $('btnFull').addEventListener('click', function () { toggleFull(); $('btnFull').blur(); });
+    if (!fullSupported()) $('btnFull').style.display = 'none';     // iPhone-Safari kann kein Vollbild für Seiten
+    const fullLabel = function () { $('btnFull').textContent = fullElement() ? 'Vollbild aus' : 'Vollbild'; };
+    document.addEventListener('fullscreenchange', fullLabel); document.addEventListener('webkitfullscreenchange', fullLabel);
     $('btnClearMarks').addEventListener('click', function () { skid.clear(); smoke.clear(); sparks.clear(); });
 
     const zoom = $('zoom');
@@ -2280,9 +2564,11 @@
         : net.state === 'verbinde' ? 'verbinde …' : 'offline';
     }
     if (net.shown !== netText) { net.shown = netText; hud.net.textContent = netText; $('netOut').textContent = netText; }
-    const itemText = ammo > 0 ? ammo + (ammo === 1 ? ' Rakete' : ' Raketen') : shield.held ? 'Schild' : shield.on > 0 ? 'Schild an ' + Math.ceil(shield.on) + ' s' : '–';
+    const itemText = ammo > 0 ? ammo + (ammo === 1 ? ' Rakete' : ' Raketen') : homing.held ? 'Lenkrakete' : shield.held ? 'Schild' : shield.on > 0 ? 'Schild an ' + Math.ceil(shield.on) + ' s' : '–';
     if (hud.ammoShown !== itemText || hud.ammoGot) {
-      hud.ammo.textContent = itemText; hud.ammo.classList.toggle('has', ammo > 0 || shield.held || shield.on > 0);
+      hud.ammo.textContent = itemText; hud.ammo.classList.toggle('has', ammo > 0 || shield.held || shield.on > 0 || homing.held);
+      $('tItem').textContent = ammo > 0 || shield.held || homing.held ? itemText : 'Power-Up';
+      $('tItem').classList.toggle('has', ammo > 0 || shield.held || homing.held);
       if (hud.ammoGot) { hud.ammo.classList.remove('got'); void hud.ammo.offsetWidth; hud.ammo.classList.add('got'); hud.ammoGot = false; }
       hud.ammoShown = itemText;
     }
@@ -3160,6 +3446,7 @@
   }
   function useItem() {                             // Leertaste oder □
     if (wreck.t > 0) return;
+    if (homing.held) { if (fireCool <= 0 && !car.loop) fireHoming(); return; }
     if (shield.held) {
       shield.held = false; shield.on = SHIELD.time;
       DS.Audio.shield(1); flash('Schild an!'); hud.ammoGot = true;
@@ -3226,6 +3513,7 @@
         if (!Array.isArray(m.d)) break;
         if (m.k === 'm' && m.d.length >= 6) remoteMissile(m.d, m.i);
         else if (m.k === 'hit' && m.d.length >= 3) netHit(m.i, m.d);
+        else if (m.k === 'h' && m.d.length >= 4) remoteHoming(m.d, m.i);
         break;
     }
   }
@@ -3538,7 +3826,8 @@
       camShake *= Math.exp(-fdt * 6);
     } else camShake = 0;
     updateHud(fdt);
-    updateLightShow(fdt);
+    if (LIGHT_SHOW) updateLightShow(fdt);
+    updateFog(fdt);
     skyDome.position.copy(camera.position);
     const dropScale = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
     for (let k = 0; k < ALL_DROPS.length; k++) ALL_DROPS[k].mat.uniforms.uScale.value = dropScale;
@@ -3558,7 +3847,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, shield: shield, net: net, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, net: net, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

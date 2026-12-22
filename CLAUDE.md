@@ -151,8 +151,8 @@ Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.
 
 1. **Rundkurs**: Catmull-Rom durch Kontrollpunkte, rund 1600 m, mit Rally-Abschnitt im Sumpf, Steinfeld und Furt
    (siehe unten). Flach bis auf die zwei Dämme der Furt und den Ziel-Kicker, darum gilt `hasHeight` auch hier.
-   - Ziel-Kicker (Wunsch: «damit man durch die Laser-Lichter fliegt»): Rampe 20 m lang und 6 m hoch, Kante 20 m vor der
-     Start-Ziel-Linie beim ersten Scannerpaar, ohne Lücke (wie der Kicker auf der Achterbahn). Davor nur 25 m gerade nach
+   - Ziel-Kicker (Wunsch: «damit man durch die Laser-Lichter fliegt», die Scanner sind inzwischen wieder ausgebaut):
+     Rampe 20 m lang und 6 m hoch, Kante 20 m vor der Start-Ziel-Linie, ohne Lücke (wie der Kicker auf der Achterbahn). Davor nur 25 m gerade nach
      einer engen Kurve, weiter vorn ging nicht. Gemessen: Absprung 127–172 km/h, über den Scannern 9–17 m hoch, Landung
      50–100 m nach der Linie, 4–6 m neben der Mitte (die Rampe zeigt 2 Grad schräg). Ohne Lenken aus der Kurve heraus
      landet man auf der Wiese, mit Lenken nicht.
@@ -337,6 +337,28 @@ Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen
 - Prüfen: `DS.app.net` (Zustand, `remotes`), ein zweiter Tab oder ein eigener `WebSocket` in der Konsole, der `hi` und
   `s`-Meldungen schickt. Hintergrund-Tabs senden kaum (der Browser bremst sie), darum Testfahrer im vorderen Tab.
 
+## Touch-Steuerung für Handy und Tablet (`index.html`, `js/main.js`)
+
+Auf die Frage «erkennst du, wenn das Game auf einem Handy läuft? Kannst du eine Handy Steuerung bauen?».
+
+- Erkennung: grober Zeiger laut Browser (`matchMedia('(pointer: coarse)')`) oder Touch-Punkte, sonst bei der ersten
+  Berührung (`touchstart`). Dann `body.touch` und `touch.on`.
+- Bedienung (`#touchUI`): links ein Stick zum Lenken (nur waagrecht, Weg ±58 px, kleine tote Zone, dazu `P.expo` wie
+  beim Controller), rechts Gas (gross) und Power-Up (zeigt das getragene Power-Up). Bremse und Drift sind ausgeblendet
+  (Wunsch: «den Drift Button will ich nicht, den Bremsen Button will ich nicht (macht alles einfacher für den moment)»),
+  die Knöpfe stehen noch im HTML. Gas weg bremst von selbst, rückwärts fahren geht auf dem Handy so nicht. Pointer Events mit
+  Capture, jedes Feld folgt seinem Finger, mehrere gleichzeitig. `readInput()` mischt `touch` wie Tastatur und Controller.
+- Layout mit `body.touch`: Anzeige mit Gas, Bremse, Lenkung (`#teleCard`) aus, Tempo-Karte kleiner, Knöpfe oben kleiner,
+  Ränder der Kamera-Aussparung (`env(safe-area-inset-…)`). Kein Zoomen und Scrollen (`viewport`, `touch-action`).
+  Hochkant: Hinweis «Handy quer halten», spielbar bleibt es.
+- Ton startet mit der ersten Berührung (`pointerdown` in `audio.js`).
+- Vollbild (Wunsch: «kann man im Browser noch eine "voll bild" button haben?»): Knopf «Vollbild» oben und Taste F
+  (`toggleFull`, Fullscreen API mit `webkit`-Variante). Auf Handys mit Touch dreht es danach wenn möglich ins Querformat
+  (`screen.orientation.lock`, nur Android). iPhone-Safari kann kein Vollbild für Seiten, dort ist der Knopf ausgeblendet.
+  Im Vorschau-Tab von Claude Code verweigert der Browser das Vollbild («Permissions check failed»), dort nicht prüfbar.
+- Geprüft nur im Browser mit Handy-Grösse und künstlichen Fingern (zwei gleichzeitig: Gas und Lenken). Auf einem echten
+  Handy nicht. Der lokale Server hört nur auf 127.0.0.1, ein Handy im WLAN erreicht ihn nicht.
+
 ## Raketen-Platten (`js/main.js`)
 
 Auf Wunsch: «Die Raketen hat man nicht von Anfang an. Man muss sie erspielen … ca. 10 farbig blinkende platten am boden.
@@ -350,13 +372,33 @@ mal links, mal rechts. Aber immer gleich.»
 - Aussehen: dunkle Grundplatte 3.8 m, leuchtende Fläche mit Rahmen und drei Pfeilen in Fahrtrichtung (Canvas-Textur),
   farbiger Schein am Boden und eine 5 m hohe Lichtsäule (beide additiv, Ebene 1). Die Farbe läuft durch, kurze helle Pulse.
   Auf der Minikarte als farbige Punkte, erloschen grau.
-- `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt zufällig (je zur Hälfte) 3 Raketen oder
-  ein Schild (Wunsch: «Fährt man über das Power-Up … kommt zufällig: Raketen, Oder Shield … Man kann eins tragen, solange
+- `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt zufällig (je ein Drittel) 3 Raketen,
+  ein Schild oder eine Lenkrakete (Wunsch: «Fährt man über das Power-Up … kommt zufällig: Raketen, Oder Shield … Man kann eins tragen, solange
   man es trägt, kann man keine neue Power-Ups einsammeln … Max 3»). Mit Raketen im Vorrat oder einem getragenen Schild
   bleibt die Platte liegen («Erst alle Raketen abfeuern» bzw. «Erst das Schild einschalten»). Die Platte erlischt für
   1 s, danach leuchtet sie kurz auf. Dazu Funken (`padSparks`), Meldung, Ton (`DS.Audio.pickup`), kurze Vibration.
   Anzeige «Power-Up» im HUD (`hudAmmo`): «3 Raketen», «Schild», «Schild an 6 s» oder «–». Auf der Platte steht ein
   Fragezeichen (früher drei Pfeile), oben zeigt in Fahrtrichtung.
+
+## Lenkrakete (`js/main.js`)
+
+Auf Wunsch: «cruise missile, sie geht nach vorne, und verfolgt das nächste Auto und zerstört es. Die Missile fährt also
+die Strecke ab (schneller als die Autos, logisch). Und wenn man alleine fährt, dann zerstört man so sich selber».
+
+- Drittes Power-Up auf den Platten (je ein Drittel: 3 Raketen, Schild, Lenkrakete). Leertaste oder □ feuert sie
+  (`fireHoming`). Sie benutzt den Vorrat der Raketen (`missilePool`, `m.homing`, 1.3-mal so gross).
+- Flug (`homingStep`): entlang der Strecke über Weg `m.s` und Seite `m.n` (`homingPlace`), 60 cm über der Fahrbahn
+  (`hAt`, auch auf Rampen und in der Steilwand, über Lücken bleibt die Höhe). Tempo 100 m/s (`HOM.speed`).
+  Ziel ist das nächste Auto vor ihr auf der Strecke, das eigene erst nach `HOM.arm` = 80 m Flug. Bis 220 m vor dem Ziel
+  rückt sie seitlich auf dessen Spur, ab 40 m fliegt sie direkt darauf zu. Treffer unter 2 m.
+- Treffer: Wie bei der Rakete entscheidet der Schütze (fremde Autos über `target.onHit`). Trifft sie das eigene Auto,
+  meldet das Spiel `fx` «hit» mit der eigenen Nummer, damit die anderen die Explosion sehen. Ein Schild wehrt sie ab.
+  Warnung «Achtung: Lenkrakete hinter dir!», sobald sie einen in 150 m verfolgt. Nach 90 s explodiert sie von selbst.
+- Online: `fx` «h» mit Weg, Seite, Höhe und Tempo, die anderen fliegen sie selbst nach (`remoteHoming`).
+- Zurück zum Start entfernt die eigenen Raketen samt Lenkrakete.
+- Gemessen allein, Auto steht: Treffer von hinten nach 16.4 s (eine Runde Rundkurs), mit Warnung vorher.
+- Achtung beim Prüfen: Der Vorschau-Tab ist mit dem lokalen Online-Dienst verbunden. Fährt der Benutzer gleichzeitig
+  lokal, treffen Test-Raketen sein Auto (ist passiert). Vorher trennen: `net.url = null`, `net.ws.close()`.
 
 ## Schild (`js/main.js`, `js/audio.js`)
 
@@ -376,7 +418,23 @@ mal links, mal rechts. Aber immer gleich.»
 - Zurück zum Start und Streckenwechsel setzen den Vorrat auf 0. Zum Prüfen: `DS.app.pads()`, `getAmmo()`, `setAmmo(n)`.
 - Gemessen: Bildaufbau 1.3 ms im Median, höchstens 3.0 ms (wie vorher).
 
-## Lichtshow an Start und Ziel (`js/main.js`)
+## Nebel auf dem Ziel-Kicker (`js/main.js`)
+
+Auf Wunsch: «dichten Nebel beim Zielsprung, so dass man nicht sieht … der Nebel ist nur ganz oben beim Kicker (Lippe)
+ein paar Meter dick». Nur bei Sprüngen mit `fog: true` in der Streckenbeschreibung (Rundkurs, Ziel-Kicker, `track.jumps[k].fog`).
+
+- `buildFogBank()` (am Ende von `buildWorld()`): 110 weiche Wolken (Sprites, Canvas-Textur aus weichen Flecken, fester
+  Zufall) in einem Kasten auf der Kante: von 4.5 m vor bis 1.5 m nach der Lippe, quer ±13 m, in der Höhe von 3.2 m unter
+  bis 4.5 m über der Kante (`FOG`). Von der Rampe aus steht eine Nebelwand, die Landung ist nicht zu sehen.
+- `updateFog()` je Bild: Wolken drehen und wabern langsam, das Auto schiebt sie beim Durchfahren zur Seite (sie werden
+  dabei dünner) und sie ziehen danach zurück. Steckt die Kamera im Nebel (`fogInside`), wird das Bild weiss (`fogVeil`,
+  Fläche vor der Kamera mit eigenem Shader und wandernden Schwaden, Ebene 1). Danach klingt der Schleier in rund 0.5 s aus.
+- Gemessen mit 140 km/h Anlauf: rund 10 Bilder ganz weiss (0.97), dann auslaufend.
+
+## Lichtshow an Start und Ziel (`js/main.js`, ausgebaut)
+
+Der Benutzer liess die Scanner wieder ausbauen («die Scanner fliegen wieder raus»). Der Code ist noch da,
+`LIGHT_SHOW = true` in `main.js` baut sie wieder ein.
 
 Auf Wunsch: «beim Start Ziel … je 6 fette Scanner mit Laser … Licht-Show vom feinsten, alle Farben, sie wechseln,
 erzeugen Muster, wie auf einem Konzert». Auf allen Strecken an der Startlinie (Index 0).
@@ -536,15 +594,17 @@ Pixeldichte 2, Simulation + Spiegelung + Bild mit `gl.finish()`). Was es war und
 
 `localStorage`, Schlüssel `driftsim.v1`, mit `v: 2`. Kamera und Strecke werden zwar gespeichert, aber beim Laden nicht
 übernommen: Jedes Spiel beginnt in der Sicht von hinten auf dem Rundkurs (Wunsch des Benutzers: «beim ersten spiel
-sieht man immer die 3d ansicht von hinten … und die erste strecke natürlich»). Ist eine Voreinstellung gewählt, gelten immer deren aktuelle Werte,
+sieht man immer die 3d ansicht von hinten … und die erste strecke natürlich»). Auch die Einstellungen sind zu Beginn
+immer eingeklappt («zu Beginn … sind die Einstellungen zugeklappt»), `panelHidden` wird nicht übernommen. Ist eine Voreinstellung gewählt, gelten immer deren aktuelle Werte,
 gespeicherte Reglerwerte zählen nur bei «Eigene Einstellung». Wer die Reihenfolge der Voreinstellungen ändert,
 muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=61 ist auf dem Server (22.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
-  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker, Power-Up-Platten (Raketen, Schild),
-  Online-Modus mit Treffern und Zusammenstoss. Danach Geändertes ist nur lokal.
+- Stand v=70 ist auf dem Server (23.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+  Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
+  Lenkrakete), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf.
+  Lichtshow ausgebaut. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
 - Sumpf: vom Benutzer gefahren («sehr gut»), danach zum Rally-Abschnitt umgebaut, das ist noch nicht gefahren.
@@ -553,12 +613,14 @@ muss die Versionsnummer erhöhen und migrieren.
 - Online-Modus: lokal mit zwei Tabs und auf dem Server mit einem Testfahrer geprüft, noch nie mit zwei echten Fahrern.
   Treffer mit Explosion und Neustart sowie Zusammenstösse sind lokal und auf dem Server mit einem Testfahrer geprüft.
 - Raketen-Platten: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
+- Lenkrakete: lokal allein geprüft (trifft nach einer Runde sich selbst). Gegen einen zweiten Fahrer nur gegen den
+  Benutzer selbst (versehentlich, lokal), nicht gezielt mit Testfahrer gemessen. Auf dem Server allein geprüft.
 - Schild: lokal und auf dem Server geprüft, das Glühen im Standbild. Ton nicht gehört. Dauer 8 s und «hält beliebig
   viele Treffer» sind Annahmen von Claude.
 - Ziel-Kicker auf dem Rundkurs: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
 - Raketenwerfer: im Standbild und mit Messung geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
   Drift auf der Tastatur jetzt Shift statt Leertaste.
-- Lichtshow: im Standbild geprüft (drei Programme), vom Benutzer noch nicht gesehen.
+- Lichtshow: ausgebaut. Nebel auf dem Ziel-Kicker: im Standbild und mit Messung geprüft, vom Benutzer noch nicht gefahren.
 - Steinfeld: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
   Ganze Runde Rundkurs mit Testfahrer 34.8 s, ohne Abheben an den Dämmen.
 - Wasserpfützen: vom Benutzer gefahren («ganz nett»), Ton danach auf Rauschen umgebaut, das ist noch nicht gehört.

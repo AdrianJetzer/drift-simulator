@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Drift-Simulator</title>
 <style>
   :root {
@@ -110,6 +110,47 @@
   table.keys td { padding: 3px 0; vertical-align: top; }
   table.keys td:first-child { color: var(--muted); width: 42%; }
 
+  /* Touch-Steuerung (Handy, Tablet): erscheint mit body.touch */
+  #touchUI, #rotateHint { display: none; }
+  body.touch { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  body.touch #stage { touch-action: none; }
+  body.touch #touchUI { display: block; }
+  body.touch #teleCard { display: none; }
+  body.touch #hudSpeedCard { transform: scale(0.78); transform-origin: top left; left: calc(10px + env(safe-area-inset-left)); top: 10px; }
+  body.touch #stageButtons { gap: 5px; right: calc(10px + env(safe-area-inset-right)); top: 10px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
+  body.touch #stageButtons button { font-size: 11px; padding: 6px 8px; }
+  #touchUI { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+  #tStick {
+    position: absolute; left: calc(18px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom));
+    width: 180px; height: 110px; border-radius: 55px; background: rgba(15, 18, 22, 0.35); border: 2px solid rgba(255,255,255,0.2);
+    pointer-events: auto; touch-action: none;
+  }
+  #tKnob {
+    position: absolute; left: 50%; top: 50%; width: 66px; height: 66px; margin: -33px 0 0 -33px; border-radius: 50%;
+    background: rgba(255,255,255,0.8); box-shadow: 0 2px 10px rgba(0,0,0,0.45); pointer-events: none;
+  }
+  #tStick::before, #tStick::after {
+    content: ''; position: absolute; top: 50%; margin-top: -9px; border: 9px solid transparent; opacity: 0.5;
+  }
+  #tStick::before { left: 10px; border-right: 12px solid #fff; border-left: 0; }
+  #tStick::after { right: 10px; border-left: 12px solid #fff; border-right: 0; }
+  .tb {
+    position: absolute; pointer-events: auto; touch-action: none; width: 76px; height: 76px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.25); background: rgba(15, 18, 22, 0.5); color: #fff; font: 700 13px system-ui, sans-serif;
+    padding: 0; line-height: 1.1; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .tb.on { background: rgba(245, 180, 0, 0.8); color: #1a1300; border-color: rgba(255,255,255,0.6); }
+  #tGas { right: calc(18px + env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); width: 100px; height: 100px; font-size: 16px; }
+  #tBrake, #tDrift { display: none; }            /* Wunsch des Benutzers: auf dem Handy vorerst nur Lenken, Gas und Power-Up */
+  #tItem { right: calc(30px + env(safe-area-inset-right)); bottom: calc(132px + env(safe-area-inset-bottom)); font-size: 11px; }
+  #tItem.has { border-color: var(--accent); color: var(--accent); }
+  @media (orientation: portrait) {
+    body.touch #rotateHint {
+      display: block; position: absolute; left: 50%; top: 46%; transform: translateX(-50%); z-index: 4; pointer-events: none;
+      padding: 8px 14px; border-radius: 8px; background: rgba(15, 18, 22, 0.8); color: #fff; font-weight: 600; white-space: nowrap;
+    }
+  }
+
   @media (max-width: 900px) {
     #panel { position: absolute; right: 0; top: 0; z-index: 5; width: min(350px, 92vw); box-shadow: -10px 0 30px rgba(0,0,0,0.4); }
     #miniCard { display: none; }
@@ -134,11 +175,21 @@
 
     <div id="hudMsg"></div>
 
+    <div id="touchUI">
+      <div id="tStick"><div id="tKnob"></div></div>
+      <button id="tItem" class="tb">Power-Up</button>
+      <button id="tDrift" class="tb">Drift</button>
+      <button id="tBrake" class="tb">Bremse</button>
+      <button id="tGas" class="tb">Gas</button>
+    </div>
+    <div id="rotateHint">Handy quer halten</div>
+
     <div id="stageButtons">
       <button id="btnReset" title="Auto zurück an den Start (R)">Zurück zum Start</button>
       <button id="btnTrack" title="Strecke wechseln (T): Rundkurs, Sprungkurs, Achterbahn">Strecke: Rundkurs</button>
       <button id="btnCam" title="Kamera wechseln (C): von oben, von hinten, Übersicht">Kamera: von oben</button>
       <button id="btnSound" title="Ton ein-/ausschalten (M)">Ton: an</button>
+      <button id="btnFull" title="Vollbild ein/aus (F)">Vollbild</button>
       <button id="btnPanel" title="Einstellungen ein-/ausblenden (H)">Einstellungen</button>
     </div>
 
@@ -182,11 +233,12 @@
           <tr><td>Gas</td><td>R2</td></tr>
           <tr><td>Bremse / Rückwärts</td><td>L2</td></tr>
           <tr><td>Drift-Taste (Arcade), Handbremse (Simulation)</td><td>✕ oder R1 · <kbd>Shift</kbd></td></tr>
-          <tr><td>Power-Up benutzen: Rakete abfeuern oder Schild einschalten (Power-Ups gibt es auf den blinkenden Platten)</td><td>□ · <kbd>Leertaste</kbd></td></tr>
+          <tr><td>Power-Up benutzen: Rakete oder Lenkrakete abfeuern, Schild einschalten (Power-Ups gibt es auf den blinkenden Platten)</td><td>□ · <kbd>Leertaste</kbd></td></tr>
           <tr><td>Kamera wechseln (von oben, von hinten, Übersicht)</td><td>△ · Taste <kbd>C</kbd></td></tr>
           <tr><td>Zurück zum Start</td><td>Options · Taste <kbd>R</kbd></td></tr>
           <tr><td>Strecke wechseln (Rundkurs, Sprungkurs, Achterbahn)</td><td>Share · Taste <kbd>T</kbd></td></tr>
           <tr><td>Ton an/aus</td><td>Taste <kbd>M</kbd></td></tr>
+          <tr><td>Vollbild ein/aus</td><td><kbd>F</kbd></td></tr>
           <tr><td>Panel ausblenden</td><td>Taste <kbd>H</kbd></td></tr>
           <tr><td>Tastatur fahren</td><td><kbd>W A S D</kbd> oder Pfeiltasten, <kbd>Shift</kbd> = Drift / Handbremse</td></tr>
         </table>
@@ -221,14 +273,14 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=61"></script>
-<script src="js/physics.js?v=61"></script>
-<script src="js/arcade.js?v=61"></script>
-<script src="js/track.js?v=61"></script>
-<script src="js/audio.js?v=61"></script>
-<script src="js/billboards.js?v=61"></script>
-<script src="js/glb.js?v=61"></script>
-<script src="js/cars.js?v=61"></script>
-<script src="js/main.js?v=61"></script>
+<script src="js/params.js?v=70"></script>
+<script src="js/physics.js?v=70"></script>
+<script src="js/arcade.js?v=70"></script>
+<script src="js/track.js?v=70"></script>
+<script src="js/audio.js?v=70"></script>
+<script src="js/billboards.js?v=70"></script>
+<script src="js/glb.js?v=70"></script>
+<script src="js/cars.js?v=70"></script>
+<script src="js/main.js?v=70"></script>
 </body>
 </html>

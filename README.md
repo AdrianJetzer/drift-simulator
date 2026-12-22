@@ -31,6 +31,7 @@ sobald eine Taste daran gedrückt wird.
 | Zurück zum Start | Options | R |
 | Strecke wechseln | Share | T |
 | Ton an/aus | | M |
+| Vollbild ein/aus | | F |
 | Panel ausblenden | | H |
 
 ## Was drin ist
@@ -44,10 +45,10 @@ sobald eine Taste daran gedrückt wird.
 - **Ton**: V8-Motor, Reifenquietschen, Leitplanke.
 - **Rally-Auto** aus Blender, detailliert (Skript `blender/rally.py`, Modell `models/rally.glb`).
 - **Start**: Jedes Spiel beginnt auf dem Rundkurs in der Sicht von hinten.
-- **Ziel-Kicker** auf dem Rundkurs: Sprung über die Ziellinie mitten durch die Laser der Lichtshow.
+- **Ziel-Kicker** auf dem Rundkurs: Sprung über die Ziellinie, auf der Kante liegt dichter Nebel, man springt blind.
+- **Handy und Tablet**: Touch-Steuerung schaltet sich von selbst ein (Lenk-Stick links, Gas und Power-Up rechts), am besten quer halten.
 - **Online-Modus**: Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit (Name im Panel). Autos prallen voneinander ab, Raketen treffen andere Autos: Das getroffene explodiert und steht kurz darauf wieder auf der Strecke. Online-Dienst: `deploy/server/relay/relay.js`, lokal mit `node deploy/server/relay/relay.js`.
-- **Raketenwerfer**: Leertaste oder □ feuert eine Cruise-Missile, die an der Leitplanke explodiert. Power-Ups gibt es auf rund zehn farbig blinkenden Platten je Strecke: zufällig 3 Raketen oder ein Schild (wehrt 8 s lang Raketen ab, mit der Leertaste einschalten). Man trägt nur eines.
-- **Lichtshow** an Start und Ziel: je Seite sechs Scanner mit Lichtkegeln und Lasern, Farben und Muster wechseln.
+- **Raketenwerfer**: Leertaste oder □ feuert eine Cruise-Missile, die an der Leitplanke explodiert. Power-Ups gibt es auf rund zehn farbig blinkenden Platten je Strecke: zufällig 3 Raketen, ein Schild (wehrt 8 s lang Raketen ab, mit der Leertaste einschalten) oder eine Lenkrakete (fliegt die Strecke ab und jagt das nächste Auto vor ihr, allein trifft sie einen selbst). Man trägt nur eines.
 - **Federung**: Die Karosserie federt auf Rampen ein und wippt nach der Landung nach.
 - **Rally-Abschnitt im Sumpf** auf dem Rundkurs: vier enge Haarnadeln im Schlamm, ohne Reifenquietschen, das Auto wird
   langsamer (Regler «Bremswirkung Sumpf»).
