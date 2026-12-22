@@ -170,6 +170,12 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
   Abfangen läuft als `swing` aus, der neue Drift baut sich in `SWITCH_IN · driftSwitch` auf. Gemessen bei 120 km/h, voll
   von rechts nach links bis 18° quer: vorher 1.23 s, jetzt 0.79 s, davon 0.45 s bis gerade (aus der Geradeausfahrt 0.38 s).
   Regler «Seitenwechsel im Drift» 0.3 s: 0.58 s, 1.5 s: 1.07 s.
+- Nase gerade = Reset (Wunsch: «den Drift zu "reseten" sobald die Nase gerade ist … diese Zeit ist super, solange man im
+  Drift ist auf einer Seite»): War das Auto quer (`wide`, über 6°) und geht `beta` durch 0 (unter 1°), endet der Drift, und
+  der Drift-Anteil `dk` ist in `RESET_T` = 0.1 s weg statt in `driftFade`. Danach gilt wieder die Haltezeit. Ausnahmen:
+  Drift-Taste gehalten, oder der Stick verlangt gerade einen Drift zur anderen Seite (dann Seitenwechsel ohne Pause).
+  Für den Seitenwechsel gilt jetzt dieselbe Schwelle wie aus der Geradeausfahrt (`driftG`, vorher die halbe): Vorher löste
+  schon 35 % Gegenlenken einen vollen Drift zur anderen Seite aus.
 - Behobener Fehler (v=76/77, «das auto bleibt mit einem kleinen drift hängen … mini Drift geradeaus»): Das Ausklingen von
   `off` hing an der Stärke des Gegenlenkens. `steerS` wird nach dem Loslassen nie ganz 0, also klang der Winkel nie aus.
   Jetzt läuft das normale Ausklingen immer, das Abfangen kommt nur dazu. Bei Änderungen am Drift prüfen: Zufallsfahrten in
@@ -721,7 +727,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=87 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=89 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

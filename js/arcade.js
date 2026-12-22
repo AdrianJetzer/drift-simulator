@@ -13,6 +13,7 @@
 
   const G = 9.81, RAD = Math.PI / 180;
   const SWITCH_IN = 0.4;                     // Anteil von driftSwitch für den Aufbau des neuen Drifts
+  const RESET_T = 0.1;                       // so schnell ist der Drift weg, wenn die Nase gerade ist (s)
   const HOP = 0.22;                          // Dauer des Hüpfers beim Drift-Start (s)
   const clamp = function (x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); };
   const wrap = function (a) {
@@ -118,7 +119,7 @@
       const auto = wants && (c.holdT >= P.driftHold || c.dk > 0.5);
       if (s > P.minDrift && Math.abs(st) > 0.2 && (hold || auto)) {
         c.drift = true; c.driftHeld = hold; c.driftDir = hold ? rawSide : (st < 0 ? 1 : -1);
-        c.charge = 0; c.level = 0; c.exitT = 0; c.caught = false; c.holdT = 0;
+        c.charge = 0; c.level = 0; c.exitT = 0; c.caught = false; c.holdT = 0; c.quick = false; c.wide = false; c.swing = 0;
         if (hold) c.hopT = HOP;
       }
     } else if (c.driftHeld) {
@@ -128,14 +129,14 @@
       else {
         // Seite nur wechseln, wenn auf der neuen Seite auch weitergedriftet wird. Leichtes Gegenlenken
         // beim Herauskommen stellt das Auto gerade und beginnt keinen Drift zur anderen Seite.
-        if (Math.abs(st) > 0.2 && latCmd >= 0.5 * P.driftG) {
+        if (Math.abs(st) > 0.2 && latCmd > P.driftG) {   // gleiche Schwelle wie aus der Geradeausfahrt
           const nd = st < 0 ? 1 : -1;
           // Die Seite wechselt erst, wenn das Auto durch das Gegenlenken gerade steht; bis dahin fängt es den Drift ab
           wantSwitch = nd !== c.driftDir;
           // Gerade heisst: die Nase zeigt in die Fahrtrichtung (beta), nicht erst wenn auch `off` ausgeklungen ist. Sonst fuhr
           // das Auto zwischen zwei Drifts über eine halbe Sekunde mit Grip («fängt erst später mit dem Drift an»).
           if (wantSwitch && (Math.abs(c.off) < 1.5 * RAD || beta * c.driftDir <= 0)) {
-            c.swT = swLen; c.driftDir = nd; wantSwitch = false;
+            c.swT = swLen; c.driftDir = nd; wantSwitch = false; c.wide = false;
             c.off = beta;                            // steht gerade: gleiche Lage wie beim Einlenken aus der Geradeausfahrt
             c.swing = c.catchV || 0;                 // die Drehung vom Abfangen läuft weich aus statt abzubrechen
           }
@@ -143,6 +144,14 @@
         c.exitT = latCmd < 0.5 * P.driftG ? c.exitT + dt : 0;
         if (c.exitT > 0.25 || s < P.minDrift * 0.6) endDrift(c, P);
       }
+    }
+    // Nase wieder gerade: Der Drift ist sofort vorbei (Wunsch: «Drift zu reseten, sobald die Nase gerade ist»), die
+    // Ausklingzeit gilt nur, solange das Auto noch quer steht. Verlangt der Stick einen Drift zur anderen Seite, hat oben
+    // schon der Seitenwechsel übernommen. Mit gehaltener Drift-Taste nie. In RESET_T statt schlagartig, sonst ruckt es.
+    if (beta * c.driftDir > 6 * RAD && (c.drift || c.dk > 0)) c.wide = true;      // stand in diesem Drift schon quer
+    if (c.wide && !c.driftHeld && !wantSwitch && c.swT <= 0 && beta * c.driftDir < 1 * RAD) {
+      if (c.drift) endDrift(c, P);
+      c.off = beta; c.quick = true; c.wide = false; c.swing = c.catchV || 0;
     }
     if (c.swT > 0) c.swT = c.drift ? Math.max(0, c.swT - dt) : 0;
     // Seitenwechsel im Drift: Grundwinkel und Karosserie schwenken in P.driftSwitch Sekunden auf die neue Seite,
@@ -153,7 +162,7 @@
     c.swLim = Math.min(swTarget, (c.swLim === undefined ? 12 : c.swLim) + 3 * dt);
     const swLim = c.swLim;
     if (c.drift) c.dk += (1 - c.dk) * Math.min(1, 10 * dt);
-    else c.dk = Math.max(0, c.dk - dt / P.driftFade);
+    else c.dk = Math.max(0, c.dk - dt / (c.quick ? Math.min(RESET_T, P.driftFade) : P.driftFade));
     const dk = c.dk;
 
     // ---------------- Drehung der Karosserie
@@ -200,7 +209,7 @@
     if (c.swing) {
       c.psi += c.swing * dt;
       c.swing *= Math.exp(-7 * dt);
-      if (!c.drift || Math.abs(c.swing) < 0.002) c.swing = 0;
+      if (Math.abs(c.swing) < 0.002) c.swing = 0;
     }
     // Direktheit: ein Teil der Drehung geht im Drift sofort in die Fahrtrichtung, der Bogen folgt dem Stick ohne Verzug.
     // Beim Gegenlenken und am Anfang eines Seitenwechsels nicht: dort dreht zuerst die Karosserie, die Fahrtrichtung folgt.

@@ -86,11 +86,11 @@
     {
       title: 'Drift',
       items: [
-        { key: 'driftG', label: 'Drift beginnt ab', min: 0.2, max: 8, step: 0.1, def: 4, unit: 'g', dec: 1,
+        { key: 'driftG', label: 'Drift beginnt ab', min: 0.2, max: 8, step: 0.1, def: 3, unit: 'g', dec: 1,
           hint: 'Ab dieser Querbeschleunigung driftet das Auto von selbst. Klein = driftet schon bei leichtem Einlenken. Ganz rechts = nur noch mit der Drift-Taste.' },
         { key: 'driftHold', label: 'Drift-Haltezeit', min: 0, max: 1, step: 0.05, def: 0.25, unit: 's', dec: 2,
           hint: 'So lange muss die Kurve stark genug sein, bevor der Drift beginnt. Kurze Lenkstösse lösen dann keinen Drift aus. 0 = sofort. Gilt nicht mit der Drift-Taste und nicht beim Wechsel von Drift zu Drift.' },
-        { key: 'minDrift', label: 'Drift erst ab Tempo', min: 0, max: 150, step: 5, def: 45, unit: 'km/h', dec: 0,
+        { key: 'minDrift', label: 'Drift erst ab Tempo', min: 0, max: 150, step: 5, def: 30, unit: 'km/h', dec: 0,
           hint: 'Darunter wird nie gedriftet, auch nicht mit der Taste.' },
         { key: 'driftAngle', label: 'Driftwinkel', min: 0, max: 60, step: 1, def: 22, unit: '°', dec: 0,
           hint: 'Wie quer das Auto im Drift mindestens steht.' },
@@ -108,7 +108,7 @@
           hint: '0 = driftet ohne langsamer zu werden.' },
         { key: 'driftSwitch', label: 'Seitenwechsel im Drift', min: 0.1, max: 2, step: 0.05, def: 0.8, unit: 's', dec: 2,
           hint: 'Wie lange das Auto beim Gegenlenken braucht, um auf die andere Drift-Seite zu schwenken. Hoch = weich, tief = ruckartig.' },
-        { key: 'driftFade', label: 'Drift ausklingen', min: 0.05, max: 3, step: 0.05, def: 1, unit: 's', dec: 2,
+        { key: 'driftFade', label: 'Drift ausklingen', min: 0.05, max: 3, step: 0.05, def: 0.5, unit: 's', dec: 2,
           hint: 'Wie lange das Auto nach dem Drift noch nachrutscht, bis es wieder voll greift. Hoch = bleibt länger quer.' },
         { key: 'boost', label: 'Drift-Boost', min: 0, max: 80, step: 5, def: 0, unit: '%', dec: 0,
           hint: 'Extra-Tempo nach einem langen Drift. 0 = kein Boost.' },
@@ -151,7 +151,7 @@
   ];
 
   // Die früheren Standardwerte; die älteren Presets bauen darauf auf und bleiben so, wie sie waren.
-  const KART = { driftG: 2.5, driftAngle: 28, gripDrift: 3.5, maxAngle: 55, driftTurn: 100, driftRange: 80, driftDrag: 12, driftFade: 0.5,
+  const KART = { driftG: 2.5, minDrift: 45, driftAngle: 28, gripDrift: 3.5, maxAngle: 55, driftTurn: 100, driftRange: 80, driftDrag: 12, driftFade: 0.5,
     boost: 25, maxSpeed: 150, accel: 0.85, regen: 0.4, brake: 1.5, turnRate: 75, turnRadius: 6 };
   const kart = function (set) { return Object.assign({}, KART, set); };
   const ARCADE_PRESETS = [
