@@ -112,6 +112,50 @@
 
   /* Touch-Steuerung (Handy, Tablet): erscheint mit body.touch */
   #touchUI, #rotateHint { display: none; }
+  /* Online-Rennen: Leiste unten, Countdown, Rangliste links, Ergebnis in der Mitte */
+  #raceBar, #raceBig, #raceBoard, #raceList, #raceLobby { display: none; pointer-events: none; }
+  #raceBar.on, #raceBig.on, #raceBoard.on, #raceList.on, #raceLobby.on { display: block; }
+  #raceLobby {
+    position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 4; box-sizing: border-box; width: min(520px, 88vw);
+    padding: 24px 30px; border-radius: 16px; text-align: center; font-size: 18px; line-height: 1.35;
+    background: rgba(15, 18, 22, 0.88); border: 2px solid var(--accent); box-shadow: 0 12px 48px rgba(0,0,0,0.55);
+  }
+  .lobbyHead { font-size: 32px; font-weight: 800; color: var(--accent); margin-bottom: 6px; }
+  .lobbyTime { font-size: 84px; font-weight: 800; line-height: 1.1; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .lobbySub { font-size: 15px; color: var(--muted); }
+  #lobbyWho { margin-top: 10px; }
+  body.touch #raceLobby { width: min(360px, 88vw); padding: 10px 16px; font-size: 13px; top: 50%; }
+  body.touch .lobbyHead { font-size: 20px; margin-bottom: 2px; }
+  body.touch .lobbyTime { font-size: 46px; margin-top: 2px; }
+  body.touch .lobbySub { font-size: 12px; }
+  body.touch #lobbyWho { margin-top: 4px; }
+  #raceBar {
+    position: absolute; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; padding: 7px 16px;
+    border-radius: 8px; background: rgba(15, 18, 22, 0.78); font-weight: 700; font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  #raceBig {
+    position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); z-index: 4; font-size: min(22vh, 24vw); font-weight: 900; line-height: 1;
+    color: var(--accent); text-shadow: 0 4px 24px rgba(0,0,0,0.7); white-space: nowrap;
+  }
+  #raceBig.word { font-size: min(14vh, 11vw); }      /* «Letzte Runde» muss auf eine Zeile passen */
+  body:not(.touch) #raceBar { left: auto; right: 54px; transform: none; }   /* neben der Anzeige unten links, vor der Version */
+  #raceList { left: 14px; top: 345px; min-width: 190px; font-size: 13px; }
+  #raceBoard {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; min-width: min(380px, 80vw); max-width: 92vw; padding: 14px 20px;
+    border-radius: 12px; background: rgba(15, 18, 22, 0.88); border: 1px solid rgba(255,255,255,0.12); font-size: 16px;
+  }
+  .raceHead { font-weight: 800; color: var(--accent); margin-bottom: 6px; }
+  .raceRow { display: flex; gap: 10px; align-items: center; padding: 2px 0; font-variant-numeric: tabular-nums; }
+  .raceRow i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .raceRow span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .raceRow.me { color: var(--accent); font-weight: 700; }
+  body.touch #raceList { display: none; }
+  body.touch #raceBar { font-size: 12px; padding: 5px 10px; }
+  body.touch #raceBoard { font-size: 12px; padding: 8px 14px; }
+  body.touch #raceBoard .raceRow { padding: 0; }
+  @media (max-height: 760px) { #raceList { display: none !important; } }
+  @media (orientation: portrait) { body.touch #raceBar { bottom: 250px; } }
+
   #version {
     position: absolute; right: calc(8px + env(safe-area-inset-right)); bottom: calc(4px + env(safe-area-inset-bottom)); z-index: 2;
     font-size: 12px; color: #fff; opacity: 0.45; text-shadow: 0 1px 2px rgba(0,0,0,0.7); pointer-events: none;
@@ -188,6 +232,17 @@
     </div>
     <div id="rotateHint">Handy quer halten</div>
     <div id="version"></div>
+    <div id="raceBar"></div>
+    <div id="raceBig"></div>
+    <div id="raceList" class="card"></div>
+    <div id="raceBoard"></div>
+    <div id="raceLobby">
+      <div class="lobbyHead">Du bist in der Lobby</div>
+      <div>Es läuft gerade ein Rennen. Beim nächsten fährst du mit.</div>
+      <div class="lobbyTime" id="lobbyTime"></div>
+      <div class="lobbySub">bis zum nächsten Rennen, höchstens</div>
+      <div class="lobbySub" id="lobbyWho"></div>
+    </div>
 
     <div id="stageButtons">
       <button id="btnReset" title="Auto zurück an den Start (R)">Zurück zum Start</button>
@@ -253,7 +308,7 @@
         <div class="prow">
           <div class="prow-head"><label for="netName">Dein Name</label><output id="netOut">–</output></div>
           <input type="text" id="netName" maxlength="16" autocomplete="off" spellcheck="false">
-          <div class="hint">Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit. Autos prallen voneinander ab. Ein eingeschaltetes Schild wehrt Raketen ab. Wer ohne Schild von einer Rakete getroffen wird, explodiert und steht kurz darauf an derselben Stelle wieder auf der Strecke, zwei Sekunden lang geschützt (das Auto blinkt).</div>
+          <div class="hint">Alle auf derselben Strecke fahren zusammen Rennen über 3 Runden, höchstens 3 Minuten. Wer mitten im Rennen dazukommt, schaut aus der Lobby zu und fährt beim nächsten mit. Autos prallen voneinander ab. Ein eingeschaltetes Schild wehrt Raketen ab. Wer ohne Schild von einer Rakete getroffen wird, explodiert und steht kurz darauf an derselben Stelle wieder auf der Strecke, zwei Sekunden lang geschützt (das Auto blinkt).</div>
         </div>
       </details>
       <details open>
@@ -279,14 +334,14 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=78"></script>
-<script src="js/physics.js?v=78"></script>
-<script src="js/arcade.js?v=78"></script>
-<script src="js/track.js?v=78"></script>
-<script src="js/audio.js?v=78"></script>
-<script src="js/billboards.js?v=78"></script>
-<script src="js/glb.js?v=78"></script>
-<script src="js/cars.js?v=78"></script>
-<script src="js/main.js?v=78"></script>
+<script src="js/params.js?v=83"></script>
+<script src="js/physics.js?v=83"></script>
+<script src="js/arcade.js?v=83"></script>
+<script src="js/track.js?v=83"></script>
+<script src="js/audio.js?v=83"></script>
+<script src="js/billboards.js?v=83"></script>
+<script src="js/glb.js?v=83"></script>
+<script src="js/cars.js?v=83"></script>
+<script src="js/main.js?v=83"></script>
 </body>
 </html>

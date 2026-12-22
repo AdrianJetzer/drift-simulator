@@ -320,7 +320,7 @@ Autos abzuknallen. Die Rakete explodiert beim Kontakt mit anderen Objekten, z.B.
 Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen und fahren in der gleichen Strecke».
 
 - Online-Dienst `relay.js`: Node ohne Pakete, eigener kleiner WebSocket-Code (nur Textmeldungen, maskiert, höchstens
-  700 Bytes). Rechnet nichts, reicht nur weiter: Lage (`s`, rund 20-mal pro Sekunde) und Ereignisse (`fx`, etwa eine
+  700 Bytes). Führt die Rennuhr (siehe «Rennen im Online-Modus»), sonst reicht er nur weiter: Lage (`s`, rund 20-mal pro Sekunde) und Ereignisse (`fx`, etwa eine
   abgefeuerte Rakete) an alle auf derselben Strecke. Dazu `hi` (Name, Strecke), `tr` (Strecke wechseln), `nm` (Name),
   zurück `me`, `roster`, `join`, `bye`. Höchstens 16 je Strecke und 64 insgesamt, 40 Meldungen je Sekunde, nimmt nur
   Verbindungen von den Seiten in `ORIGINS` an (Server: die sslip-Adresse; lokal: localhost:8377). Lebenszeichen alle 15 s.
@@ -402,6 +402,33 @@ mal links, mal rechts. Aber immer gleich.»
   1 s, danach leuchtet sie kurz auf. Dazu Funken (`padSparks`), Meldung, Ton (`DS.Audio.pickup`), kurze Vibration.
   Anzeige «Power-Up» im HUD (`hudAmmo`): «3 Raketen», «Schild», «Schild an 6 s» oder «–». Auf der Platte steht ein
   Fragezeichen (früher drei Pfeile), oben zeigt in Fahrtrichtung.
+
+## Rennen im Online-Modus (`deploy/server/relay/relay.js`, `js/main.js` Abschnitt «Rennen»)
+
+Auf Wunsch: «wir fahren Rennen auf drei Runden / kommt ein neuer Spieler rein, während ein Rennen läuft, da warted er in der
+Lobby / ein Rennen geht fix maximal 3 Minuten, oder bis alle Fahrer im Ziel sind / nach drei Minuten started immer ein neues
+Rennen / die in der Lobby dürfen jetzt mitfahren».
+
+- Die Uhr führt der Online-Dienst, je Strecke ein eigenes Rennen (`rooms`): `count` (6 s Countdown) → `race` (3 Runden,
+  höchstens 180 s oder bis alle im Ziel sind) → `result` (9 s Ergebnis) → nächster Countdown. Leere Strecke: `idle`.
+  Sind alle Fahrer weg, startet die Lobby sofort. Zeiten zum Prüfen über Umgebungsvariablen: `COUNT_MS`, `RACE_MS`,
+  `RESULT_MS`, `MIN_LAP_MS`.
+- Meldung «race» an alle bei jeder Änderung: `{p: Phase, l: Restzeit ms, no, r: [[Nummer, Runden, Zielzeit]], w: Zahl in der
+  Lobby, res: Ergebnis}`. Das Spiel meldet «lp» `{lap, ms}` je Runde. Der Dienst nimmt Runden nur der Reihe nach und nicht
+  schneller als 15 s je Runde an. Zielzeit misst das Spiel, höchstens 2.5 s neben der Uhr des Diensts.
+- Wer im Countdown kommt, darf noch mit. Startplätze: vier nebeneinander, vorne 30 m nach der Linie (`raceGrid`). Der
+  Sieger startet hinten, Neue ganz hinten (Wahl von Claude, ebenso Countdown und Ergebnisdauer).
+- Lobby = zuschauen (`race.watch`, `watchStep`): eigenes Auto weg, `car` übernimmt die Lage des vordersten Fahrers, Kamera
+  und Ton folgen ihm. Gesendet wird nichts, der Dienst leitet aus der Lobby auch nichts weiter. Wer im Ziel ist, rollt 4 s
+  aus und schaut dann ebenso zu. Keine Waffen, Treffer und Stösse ausserhalb des Rennens (`raceOut`).
+  Beim Zuschauen vibriert nichts, weder Controller noch Handy (Wunsch des Benutzers).
+- Anzeige: Lobby als grosser Dialog in der Mitte (`#raceLobby`, eine Zeile in der Leiste war ihm zu unauffällig),
+  sonst Leiste unten (Runde, Platz, Restzeit), Countdown gross, Rangliste links (nicht auf dem Handy und unter 760 px
+  Höhe), Ergebnis in der Mitte. Platz aus Runden und Weg (`myProg`, geht als 15. Wert in der Lage mit, Merker 16 = im Ziel).
+- Ohne Online-Dienst fährt man frei wie vorher. Zurück zum Start geht im Rennen, die angefangene Runde ist dann verloren.
+- Geprüft: Dienst mit fünf künstlichen Fahrern (13 Fälle), Spiel lokal mit zwei künstlichen Fahrern: Countdown, drei Runden
+  mit Autopilot im Zeitraffer, Ziel, Zuschauen, Ergebnis, Einstieg mitten im Rennen, Abbruch der Verbindung,
+  Streckenwechsel, Handy-Grösse. Nicht mit echten Fahrern.
 
 ## Explosionen (`js/main.js`, `js/audio.js`)
 
@@ -674,7 +701,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=78 ist auf dem Server (23.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=83 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

@@ -1601,7 +1601,7 @@
       }
       // Aufsammeln: Auto über der Platte, am Boden
       const dx = car.x - p.x, dy = car.y - p.y, al = dx * p.ux + dy * p.uy, la = -dx * p.uy + dy * p.ux;
-      if (!car.air && !car.loop && Math.abs(al) < PAD.half + 1.7 && Math.abs(la) < PAD.half + 0.8 && Math.abs(car.z - p.h) < 1.2) {
+      if (!car.air && !car.loop && !raceOut() && Math.abs(al) < PAD.half + 1.7 && Math.abs(la) < PAD.half + 0.8 && Math.abs(car.z - p.h) < 1.2) {
         if (ammo > 0 || shield.held || homing.held || mineItem.held || mineItem.queue > 0) {  // Platz besetzt: erst das Power-Up benutzen
           const now = performance.now();
           if (now - noAmmoT > 2500) { noAmmoT = now; flash(shield.held ? 'Erst das Schild einschalten' : homing.held ? 'Erst die Lenkrakete abfeuern'
@@ -1866,7 +1866,7 @@
     wallHit = Math.max(wallHit, B.rumble * near * near);
     addShake(B.shake[0] * near * near, B.shake[1], B.shake[2], B.shake[3]);
     addWave(hx, hz + 0.8, -hy, B.wave * near);
-    if (B.vib && touch.on && near > 0.35 && navigator.vibrate) { try { navigator.vibrate(B.vib); } catch (e) { /* nicht erlaubt */ } }
+    if (B.vib && !(race.on && race.watch) && touch.on && near > 0.35 && navigator.vibrate) { try { navigator.vibrate(B.vib); } catch (e) { /* nicht erlaubt */ } }
     // Druckwelle schubst das eigene Auto
     const cd = Math.hypot(car.x - hx, car.y - hy);
     if (cd < B.push * 1.8 && cd > 0.5 && !car.loop && wreck.t <= 0 && Math.abs(car.z - hz) < 4) {
@@ -2096,7 +2096,7 @@
       if (d < bd) { bd = d; best = { x: x, y: y, z: z, who: who, r: r, lat: latAt(hNear.idx, x, y), d: d }; }
     };
     const meOwner = !m.remote;
-    if (!car.loop && wreck.t <= 0 && wreck.shield <= 0 && (armed || !meOwner)) consider(car.x, car.y, car.z, 'me', null);
+    if (!car.loop && wreck.t <= 0 && wreck.shield <= 0 && !raceOut() && (armed || !meOwner)) consider(car.x, car.y, car.z, 'me', null);
     net.remotes.forEach(function (r) {
       if (!r.visible || r.target.alive === false) return;
       if (r.id === m.owner && !armed) return;          // das Auto des Schützen erst, wenn sie weit genug weg ist
@@ -2230,7 +2230,7 @@
       }
     }
     const myId = net.id || 0, t = performance.now() / 1000;
-    const canHit = !car.loop && !car.air && wreck.t <= 0 && wreck.shield <= 0;
+    const canHit = !raceOut() && !car.loop && !car.air && wreck.t <= 0 && wreck.shield <= 0;
     const c = Math.cos(car.psi), s = Math.sin(car.psi);
     for (let i = mines.length - 1; i >= 0; i--) {
       const m = mines[i];
@@ -2502,7 +2502,7 @@
       return;
     }
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
-    if (e.code === 'KeyR') resetCar();
+    if (e.code === 'KeyR') userReset();
     else if (e.code === 'KeyT') setTrack(ui.track + 1);
     else if (e.code === 'KeyC') toggleCam();
     else if (e.code === 'KeyH') togglePanel();
@@ -2615,10 +2615,10 @@
       }
       if (edge(3)) toggleCam();
       if (edge(2)) wantFire = true;                 // □: Rakete
-      if (edge(9)) resetCar();
+      if (edge(9)) userReset();
       if (edge(8)) setTrack(ui.track + 1);
 
-      if (ui.rumble && g.vibrationActuator && g.vibrationActuator.playEffect && now - pad.lastRumble > 90) {
+      if (ui.rumble && !(race.on && race.watch) && g.vibrationActuator && g.vibrationActuator.playEffect && now - pad.lastRumble > 90) {
         const s = Math.max(Math.max(car.slideR, car.slideF * 0.7) * clamp(car.speed / 8, 0, 1),
           0.3 * car.mud * clamp(car.speed / 15, 0, 1),     // im Sumpf rüttelt es leicht
           0.4 * car.ford * clamp(car.speed / 10, 0, 1),    // im tiefen Wasser stärker
@@ -2679,7 +2679,7 @@
     if (i === ui.track) return;
     bests[ui.track] = lap.best;
     ui.track = i;
-    netClear(); netSend({ t: 'tr', track: i });
+    netClear(); raceOff(); netSend({ t: 'tr', track: i });
     track = DS.buildTrack(i, TRACK_WIDTH, 1.5);
     buildWorld(); buildMini();
     precompile = 2;                                  // neue Strecke: neue Materialien vorab übersetzen
@@ -2770,7 +2770,7 @@
     });
     $('btnDefaults').addEventListener('click', function () { applyPreset(0); });
     $('btnCopy').addEventListener('click', copyParams);
-    $('btnReset').addEventListener('click', resetCar);
+    $('btnReset').addEventListener('click', userReset);
     $('btnCam').addEventListener('click', toggleCam);
     $('btnTrack').addEventListener('click', function () { setTrack(ui.track + 1); $('btnTrack').blur(); });
     updateTrackButton();
@@ -2941,6 +2941,7 @@
     hud.steer.style.left = (50 + input.steer * 46) + '%';
 
     hud.lap.textContent = fmtTime(lap.time);
+    raceHud();
     let netText = '–';
     if (net.url) {
       let n = 0;
@@ -3388,7 +3389,7 @@
     wallHit *= 0.8;
     simulate.acc += fdt;
     let slF = 0, slR = 0;
-    if (wreck.t > 0) simulate.acc = 0;             // als Wrack steht das Auto
+    if (wreck.t > 0 || raceFrozen() || (race.on && race.watch)) simulate.acc = 0;   // Wrack, Startaufstellung und Lobby: das Auto fährt nicht
     while (simulate.acc >= DT) {
       substep();
       slF = Math.max(slF, car.slideF); slR = Math.max(slR, car.slideR);
@@ -3398,14 +3399,15 @@
     // Rundenzeit
     track.nearest(car.x, car.y, near, car.z);
     const N = track.N, idx = near.idx;
-    if (!lap.running && car.speed > 0.5) lap.running = true;
+    if (!lap.running && car.speed > 0.5 && !(race.on && race.watch)) lap.running = true;
     if (lap.running) lap.time += fdt;
-    if (near.dist < track.width) {
+    if (near.dist < track.width && !(race.on && race.watch)) {
       if (idx > N * 0.4 && idx < N * 0.6) lap.mid = true;
       if (lap.prevIdx > N * 0.9 && idx < N * 0.1 && lap.mid) {
         lap.last = lap.time;
         if (!lap.best || lap.time < lap.best) lap.best = lap.time;
         lap.time = 0; lap.mid = false;
+        raceLap();
       }
       lap.prevIdx = idx;
     }
@@ -3831,7 +3833,7 @@
     shieldGlow.material.opacity = Math.min(1, 0.9 * u.uAlpha.value + u.uHit.value);
   }
   function useItem() {                             // Leertaste oder □
-    if (wreck.t > 0) return;
+    if (wreck.t > 0 || raceOut()) return;
     if (homing.held) { if (fireCool <= 0 && !car.loop) fireHoming(); return; }
     if (mineItem.held) { if (!car.loop) dropMines(); return; }
     if (mineItem.queue > 0) return;                 // Minen fallen noch
@@ -3869,9 +3871,9 @@
     let ws;
     try { ws = new WebSocket(net.url); } catch (e) { netRetry(); return; }
     net.ws = ws;
-    ws.onopen = function () { net.retry = 1; net.state = 'online'; netSend({ t: 'hi', name: ui.name, track: ui.track }); };
+    ws.onopen = function () { net.retry = 1; net.state = 'online'; netSend({ t: 'hi', name: ui.name, track: ui.track, r: 1 }); };
     ws.onmessage = function (ev) { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } netMessage(m); };
-    ws.onclose = function () { if (net.ws !== ws) return; net.ws = null; net.state = 'offline'; netClear(); netRetry(); };
+    ws.onclose = function () { if (net.ws !== ws) return; net.ws = null; net.state = 'offline'; netClear(); raceOff(); netRetry(); };
   }
   function netRetry() {
     clearTimeout(net.timer);
@@ -3883,7 +3885,8 @@
   function netMessage(m) {
     switch (m.t) {
       case 'me': net.id = m.i; net.color = m.c; net.state = 'online'; break;
-      case 'full': net.state = 'voll'; netClear(); break;
+      case 'full': net.state = 'voll'; netClear(); raceOff(); break;
+      case 'race': raceMessage(m); break;
       case 'roster': net.state = 'online'; netClear(); (m.list || []).forEach(netAdd); break;
       case 'join': netAdd(m); break;
       case 'bye': netRemove(m.i); break;
@@ -3930,7 +3933,7 @@
     scene.add(group);
     const r = { id: m.i, name: m.n || 'Fahrer', bubble: false, bubbleMat: bubbleMat, bubbleMesh: bubble, color: color, group: group, body: body, wheels: wheels, spin: spin, made: made,
       wheelR: 0.34, paint: null, tag: null, snaps: [], off: null, last: 0, visible: false, vf: 0,
-      target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i, alive: true, onHit: null }, down: 0, downSince: 0, dead: false, shield: false,
+      target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i, alive: true, onHit: null }, down: 0, downSince: 0, done: false, prog: 0, dead: false, shield: false,
       ix: 0, iy: 0, ox: 0, oy: 0, kvx: 0, kvy: 0 };
     r.target.onHit = function (mm) {                 // meine Rakete trifft: melden, Explosion am Auto, kurz ausblenden
       if (r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; mm.blocked = true; flash('Das Schild von ' + r.name + ' hält!'); return; }
@@ -3984,18 +3987,156 @@
   }
   function netClear() { Array.from(net.remotes.keys()).forEach(netRemove); }
 
+  // ------------------------------------------------------------------ Rennen (Online)
+  /* Wunsch: «wir fahren Rennen auf drei Runden … kommt ein neuer Spieler rein, während ein Rennen läuft, da wartet er in
+   * der Lobby … maximal 3 Minuten, oder bis alle Fahrer im Ziel sind … nach drei Minuten startet immer ein neues Rennen …
+   * die in der Lobby dürfen jetzt mitfahren». Die Uhr und die Startliste führt der Online-Dienst je Strecke (Meldung
+   * «race»): count (Countdown, Autos stehen in der Startaufstellung), race, result (Ergebnis). Dieses Spiel zählt die
+   * eigenen Runden und meldet sie («lp»). Ohne Online-Dienst fährt man frei wie bisher (race.on = false).
+   * Lobby und wer im Ziel ist (nach RACE.roll Sekunden): race.watch. Das eigene Auto ist weg, `car` übernimmt die Lage des
+   * vordersten Fahrers, damit Kamera und Ton ihm folgen. Gesendet wird dabei nichts. */
+  const RACE = { laps: 3, ms: 180000, roll: 4000 };
+  const race = { on: false, phase: '', no: 0, end: 0, t0: 0, racers: [], res: [], wait: 0, laps: 0, done: false, doneAt: 0, myMs: 0, watch: false, target: null, shown: {} };
+  function raceMessage(m) {
+    const now = performance.now(), fresh = !race.on || race.no !== m.no, was = race.phase;
+    race.on = true; race.phase = m.p; race.no = m.no; race.end = now + m.l; race.racers = m.r || []; race.res = m.res || []; race.wait = m.w | 0;
+    const slot = race.racers.findIndex(function (q) { return q[0] === net.id; });
+    if (m.p === 'count' && slot >= 0 && (fresh || race.watch || was !== 'count')) raceGrid(slot);
+    else if (slot < 0 && !race.watch) raceWatch(true);
+    if (m.p === 'race' && (was !== 'race' || fresh)) {
+      race.t0 = now - (RACE.ms - m.l);
+      if (slot >= 0) { lap.running = true; lap.time = 0; bigText('LOS!', 900); }
+    }
+  }
+  function raceOff() {                               // Verbindung weg: wieder frei fahren
+    if (!race.on) return;
+    race.on = false; race.phase = '';
+    if (race.watch) { raceWatch(false); resetCar(); }
+  }
+  function raceGrid(slot) {                          // Startaufstellung: vier nebeneinander, alle 8 m eine Reihe, vorne 30 m nach der Linie
+    raceWatch(false);
+    race.laps = 0; race.done = false; race.myMs = 0;
+    resetCar();
+    const i = Math.round((30 - 8 * Math.min(3, Math.floor(slot / 4))) / track.ds), off = [2.5, -2.5, 7.5, -7.5][slot % 4];
+    placeCar(i);
+    car.x -= track.ty[i] * off; car.y += track.tx[i] * off;
+    if (track.hasHeight) car.z = track.hAt(i, 0, off);
+    lap.prevIdx = i;
+  }
+  const raceFrozen = function () { return race.on && race.phase === 'count' && !race.watch; };
+  const raceOut = function () { return race.on && (race.watch || race.done || race.phase !== 'race'); };   // keine Waffen, Treffer, Stösse
+  function userReset() { if (!raceFrozen() && !(race.on && race.watch)) resetCar(); }
+  function raceLap() {                               // Ziellinie nach einer ganzen Runde
+    if (!race.on || race.phase !== 'race' || race.watch || race.done) return;
+    race.laps++;
+    const ms = Math.round(performance.now() - race.t0);
+    netSend({ t: 'lp', lap: race.laps, ms: ms });
+    if (race.laps >= RACE.laps) { race.done = true; race.doneAt = performance.now(); race.myMs = ms; bigText('ZIEL!', 2500); }
+    else bigText(race.laps === RACE.laps - 1 ? 'Letzte Runde' : 'Runde ' + (race.laps + 1), 1400);
+  }
+  function myProg() {                                // Runden und Anteil der laufenden Runde
+    let f = lap.prevIdx / track.N;
+    if (!lap.mid && f > 0.6) f -= 1;                 // hinter der Linie (zurückgesetzt), Runde noch nicht angefangen
+    return race.laps + f;
+  }
+  function ranking() {
+    return race.racers.map(function (q) {
+      const me = q[0] === net.id, r = me ? null : net.remotes.get(q[0]);
+      return { id: q[0], me: me, r: r, name: me ? ui.name : r ? r.name : '…', color: me ? NET_COLORS[net.color % NET_COLORS.length] : r ? r.color : 0x888888,
+        laps: me ? race.laps : q[1], ms: me && race.done ? race.myMs : q[2], prog: me ? (race.watch ? 0 : myProg()) : r ? r.prog : 0 };
+    }).sort(function (a, b) { return a.ms && b.ms ? a.ms - b.ms : a.ms ? -1 : b.ms ? 1 : b.prog - a.prog; });
+  }
+  function raceWatch(on) {
+    if (race.watch === on) return;
+    race.watch = on; race.target = null;
+    wreck.t = 0; wreck.shield = 0; ammo = 0; shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0;
+    if (on) placeCar(4);
+  }
+  function watchStep(dt) {                           // zuschauen: dem vordersten Fahrer folgen
+    if (race.on && race.done && !race.watch && race.phase === 'race' && performance.now() - race.doneAt > RACE.roll
+      && ranking().some(function (q) { return q.r && q.r.visible && !q.ms; })) raceWatch(true);
+    if (!race.on || !race.watch) return;
+    let t = race.target;
+    if (!t || !t.visible || t.done || !net.remotes.has(t.id)) {
+      const q = ranking().find(function (e) { return e.r && e.r.visible && !e.r.done && !e.ms; });
+      const neu = q ? q.r : null;
+      if (neu && neu !== t) { cam.snap = true; race.wx = neu.group.position.x; race.wy = -neu.group.position.z; car.vx = car.vy = 0; }
+      if (neu || !t || !t.visible) race.target = t = neu;
+    }
+    car.air = false; car.vz = 0; car.drift = false;
+    if (!t) { car.s = 0; car.vx = 0; car.vy = 0; car.speed = 0; return; }
+    const g = t.group.position, x = g.x, y = -g.z, dx = x - race.wx, dy = y - race.wy, step = Math.hypot(dx, dy);
+    car.x = x; car.y = y; car.z = g.y; car.psi = t.group.rotation.y;
+    // Tempo wie gemeldet, Richtung aus dem Weg seit dem letzten Bild (im Drift nicht die Blickrichtung)
+    if (step > 12) cam.snap = true;
+    else if (step > 0.05) car.theta = Math.atan2(dy, dx);
+    race.wx = x; race.wy = y;
+    car.speed = car.s = Math.abs(t.vf);
+    if (car.speed < 1) car.theta = car.psi;
+    car.vx = Math.cos(car.theta) * car.s; car.vy = Math.sin(car.theta) * car.s;
+  }
+  let bigUntil = 0;
+  function bigText(text, ms) { const el = $('raceBig'); el.textContent = text; el.classList.toggle('word', text.length > 2); el.classList.add('on'); bigUntil = performance.now() + ms; }
+  function clock(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function raceRows(el, head, rows) {                // Namen kommen von anderen Fahrern: nur als Text einsetzen, nie als HTML
+    const key = head + JSON.stringify(rows);
+    if (race.shown[el.id] === key) return;
+    race.shown[el.id] = key;
+    el.textContent = '';
+    const h = document.createElement('div'); h.className = 'raceHead'; h.textContent = head; el.appendChild(h);
+    rows.forEach(function (q, k) {
+      const d = document.createElement('div'), dot = document.createElement('i'), n = document.createElement('span'), b = document.createElement('b');
+      d.className = 'raceRow' + (q.me ? ' me' : '');
+      dot.style.background = '#' + q.color.toString(16).padStart(6, '0');
+      n.textContent = (k + 1) + '. ' + q.name; b.textContent = q.text;
+      d.append(dot, n, b); el.appendChild(d);
+    });
+  }
+  function raceHud() {
+    const now = performance.now(), left = race.end - now, bar = $('raceBar'), list = $('raceList'), board = $('raceBoard');
+    const show = function (el, on) { if (el.classList.contains('on') !== on) el.classList.toggle('on', on); };
+    if (raceFrozen() || (race.on && race.watch && race.phase === 'count')) {
+      const n = Math.ceil(left / 1000);
+      if (n <= 3 && n >= 1) bigText(String(n), 200);
+    }
+    if (now > bigUntil) show($('raceBig'), false);
+    const lobby = race.on && race.watch && race.phase === 'race' && !race.racers.some(function (q) { return q[0] === net.id; });
+    show($('raceLobby'), lobby);                    // gross in der Mitte (Wunsch: «mehr als dialog, grösser, in der mitte … so dass man es checkt»)
+    if (lobby) {
+      const t = clock(left), who = race.target ? 'Du schaust ' + race.target.name + ' zu' : '';
+      if (race.shown.lobby !== t + who) { race.shown.lobby = t + who; $('lobbyTime').textContent = t; $('lobbyWho').textContent = who; }
+    }
+    show(bar, race.on && !lobby); show(list, race.on && race.phase === 'race'); show(board, race.on && race.phase === 'result');
+    if (!race.on) return;
+    const rk = ranking(), pos = rk.findIndex(function (q) { return q.me; }) + 1;
+    let text;
+    if (race.phase === 'count') text = 'Rennen über ' + RACE.laps + ' Runden · Start in ' + Math.max(0, Math.ceil(left / 1000));
+    else if (race.phase === 'result') text = 'Nächstes Rennen in ' + Math.max(0, Math.ceil(left / 1000));
+    else if (pos && race.done) text = 'Im Ziel: Platz ' + pos + ' · Rennen endet in höchstens ' + clock(left);
+    else if (pos) text = 'Runde ' + Math.min(RACE.laps, race.laps + 1) + '/' + RACE.laps + ' · Platz ' + pos + '/' + rk.length + ' · ' + clock(left);
+    else text = 'Lobby · nächstes Rennen in höchstens ' + clock(left);
+    if (race.shown.bar !== text) { race.shown.bar = text; bar.textContent = text; }
+    if (race.phase === 'race') raceRows(list, race.wait ? 'Rennen · ' + race.wait + ' in der Lobby' : 'Rennen', rk.slice(0, 10).map(function (q) {
+      return { name: q.name, color: q.color, me: q.me, text: q.ms ? 'Ziel' : 'R' + Math.min(RACE.laps, q.laps + 1) };
+    }));
+    if (race.phase === 'result') raceRows(board, 'Ergebnis', race.res.map(function (q) {
+      return { name: q.n, color: NET_COLORS[(q.c | 0) % NET_COLORS.length], me: q.i === net.id, text: q.ms ? fmtTime(q.ms / 1000) : q.laps + (q.laps === 1 ? ' Runde' : ' Runden') };
+    }));
+  }
+
   // Je Bild: eigene Lage senden (20-mal pro Sekunde), die anderen einblenden
   function netStep(dt) {
     if (!net.url) return;
     const now = performance.now();
     net.sendAcc += dt;
-    if (net.ws && net.ws.readyState === 1 && net.state === 'online' && net.sendAcc >= 1 / NET.hz) {
+    if (net.ws && net.ws.readyState === 1 && net.state === 'online' && !(race.on && race.watch) && net.sendAcc >= 1 / NET.hz) {
       net.sendAcc = 0;
       const g = carView.group, q = g.quaternion, b = carView.body;
       const vf = car.vx * Math.cos(car.psi) + car.vy * Math.sin(car.psi);
       net.ws.send(JSON.stringify({ t: 's', d: [Math.round(now), r3(g.position.x), r3(g.position.y), r3(g.position.z),
         r3(q.x), r3(q.y), r3(q.z), r3(q.w), r3(b.position.y), r3(b.rotation.x), r3(b.rotation.z), r3(car.delta || 0), r3(vf),
-        (carView.braking ? 1 : 0) | (wreck.t > 0 ? 2 : 0) | (wreck.shield > 0 ? 4 : 0) | (shield.on > 0 ? 8 : 0)] }));
+        (carView.braking ? 1 : 0) | (wreck.t > 0 ? 2 : 0) | (wreck.shield > 0 ? 4 : 0) | (shield.on > 0 ? 8 : 0) | (race.on && race.done ? 16 : 0),
+        r3(race.on ? myProg() : 0)] }));
     }
     net.remotes.forEach(function (r) { remoteStep(r, now, dt); });
   }
@@ -4036,6 +4177,7 @@
     }
   }
   function myWreck(byName) {
+    if (raceOut()) return;
     if (shield.on > 0) {                             // mein Schild hält
       shieldMat.uniforms.uHit.value = 1; wallHit = Math.max(wallHit, 8);
       boomAt(car.x, car.y, car.z + 0.8, 'shield');
@@ -4069,7 +4211,7 @@
         wreck.shield = WRECK.shield;
       }
     } else if (wreck.shield > 0) wreck.shield = Math.max(0, wreck.shield - dt);
-    carView.group.visible = wreck.t > 0 ? false : wreck.shield > 0 ? Math.floor(wreck.shield * 8) % 2 === 0 : true;
+    carView.group.visible = wreck.t > 0 || (race.on && race.watch) ? false : wreck.shield > 0 ? Math.floor(wreck.shield * 8) % 2 === 0 : true;
   }
 
   // ------------------------------------------------------------------ Zusammenstoss mit anderen Autos (Online)
@@ -4088,12 +4230,12 @@
       r.kvx *= KICK_V; r.kvy *= KICK_V;
       if (Math.abs(r.kvx) + Math.abs(r.kvy) < 0.01 && Math.abs(r.ox) + Math.abs(r.oy) < 0.01) r.kvx = r.kvy = r.ox = r.oy = 0;
     });
-    if (car.loop || wreck.t > 0 || wreck.shield > 0) return;
+    if (car.loop || wreck.t > 0 || wreck.shield > 0 || raceOut()) return;
     const arcade = ui.mode === 'arcade', c = Math.cos(car.psi), s = Math.sin(car.psi);
     colA[0][0] = car.x + c * CAR_OFF; colA[0][1] = car.y + s * CAR_OFF;
     colA[1][0] = car.x - c * CAR_OFF; colA[1][1] = car.y - s * CAR_OFF;
     net.remotes.forEach(function (r) {
-      if (!r.visible || r.down > 0 || r.dead || r.shield) return;
+      if (!r.visible || r.down > 0 || r.dead || r.shield || r.done) return;
       const g = r.group, rx = r.ix + r.ox, ry = r.iy + r.oy;
       if (Math.abs(g.position.y - car.z) > 1.6 || Math.abs(rx - car.x) > 6 || Math.abs(ry - car.y) > 6) return;
       const pr = g.rotation.y, cr = Math.cos(pr), sr = Math.sin(pr);
@@ -4141,6 +4283,7 @@
     while (s.length > 3 && s[1][0] < tt - 500) s.shift();
     let f = 0;
     if (b) f = clamp((tt - a[0]) / Math.max(1, b[0] - a[0]), 0, 1); else b = a;
+    if (Math.hypot(b[1] - a[1], b[3] - a[3]) > 12) f = f < 0.5 ? 0 : 1;   // versetzt (Startaufstellung, Neustart): springen, nicht gleiten
     const L = function (k) { return a[k] + (b[k] - a[k]) * f; };
     const g = r.group;
     r.ix = L(1); r.iy = -L(3);
@@ -4171,7 +4314,8 @@
     }
     const show = !r.dead && !(r.down > 0) && (!r.shield || Math.floor(now / 62) % 2 === 0);
     r.group.visible = show; r.tag.visible = !r.dead && !(r.down > 0);
-    r.target.alive = !r.dead && !(r.down > 0) && !r.shield;
+    r.done = (fl & 16) > 0; r.prog = (f < 0.5 ? a : b)[14] || 0;       // im Ziel, Fortschritt im Rennen
+    r.target.alive = !r.dead && !(r.down > 0) && !r.shield && !r.done;
     r.made.tail.emissive.setHex(brake ? 0xff1a1a : 0x200000);
     r.made.tail.color.setHex(brake ? 0xff3030 : 0x8a1010);
     r.tag.position.set(g.position.x, g.position.y + 2.4, g.position.z);
@@ -4220,6 +4364,7 @@
     wreckStep(fdt);
     shieldStep(fdt);
     netStep(fdt);
+    watchStep(fdt);                                 // nach netStep: die Kamera folgt der Lage dieses Bilds
     updateCamera(fdt);
     applyShake(fdt);                                // Explosion in der Nähe: Kamera wackelt je nach Art
     updateHud(fdt);
@@ -4244,7 +4389,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, boomAt: boomAt, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, boomAt: boomAt, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, ranking: ranking, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };
