@@ -135,6 +135,16 @@
         return s;
       };
 
+      /* Stumme Klangteile abhängen: Was nirgends angeschlossen ist, rechnet der Browser nicht. Spart auf dem Handy Last.
+       * Abgehängt wird erst 1.5 s nach dem Verstummen, dann ist der Teil ausgeklungen und es knackt nicht. */
+      const gate = function (node, dest) {
+        let on = true, quiet = -1;
+        node.connect(dest);
+        return function (active, t) {
+          if (active) { quiet = -1; if (!on) { node.connect(dest); on = true; } }
+          else if (on) { if (quiet < 0) quiet = t; else if (t - quiet > 1.5) { node.disconnect(dest); on = false; } }
+        };
+      };
       // Summe -> Kompressor (hält alles zusammen, verhindert Übersteuern) -> Lautstärke
       const bus = gain(1), master = gain(0.5);
       const comp = ctx.createDynamicsCompressor();
@@ -155,7 +165,8 @@
       for (let i = 0; i < 1024; i++) raspCurve[i] = Math.tanh((i / 511.5 - 1) * 5);
       const raspSh = ctx.createWaveShaper(), rasp = gain(0);
       raspSh.curve = raspCurve;
-      chain(engine.node, filter('bandpass', 1400, 0.6), gain(5), raspSh, filter('highpass', 900, 0.7), filter('lowpass', 4800, 0.7), rasp, bus);
+      chain(engine.node, filter('bandpass', 1400, 0.6), gain(5), raspSh, filter('highpass', 900, 0.7), filter('lowpass', 4800, 0.7), rasp);
+      const raspGate = gate(rasp, bus);
 
       // ---- Rauschquellen
       const white = ctx.createBuffer(1, sr * 2, sr);
@@ -177,7 +188,8 @@
 
       // ---- Reifen
       const tyreBus = gain(1);
-      chain(tyreBus, filter('highpass', 380, 0.7), filter('lowpass', 6500, 0.7), master);   // am Kompressor vorbei, sonst drückt der Motorbass die Reifen weg
+      const tyreEnd = filter('lowpass', 6500, 0.7), tyreGate = gate(tyreEnd, master);
+      chain(tyreBus, filter('highpass', 380, 0.7), tyreEnd);   // am Kompressor vorbei, sonst drückt der Motorbass die Reifen weg
       const curve = new Float32Array(1024);
       for (let i = 0; i < 1024; i++) curve[i] = Math.tanh((i / 511.5 - 1) * 2.4);
       const voice = function (rate) {
@@ -200,21 +212,24 @@
       const wHissBp = filter('bandpass', 2600, 0.55);
       chain(noise, wHissBp, filter('lowpass', 7500, 0.6), gain(0.9), waterMix);
       chain(loop(white, 0.83), filter('bandpass', 780, 0.6), gain(0.6), waterMix);
-      chain(waterMix, waterMod, waterOut, filter('highpass', 180, 0.7), master);   // am Kompressor vorbei wie die Reifen
+      const waterEnd = filter('highpass', 180, 0.7), waterGate = gate(waterEnd, master);
+      chain(waterMix, waterMod, waterOut, waterEnd);   // am Kompressor vorbei wie die Reifen
       chain(loop(wanderBuf, 3.1), gain(0.32), waterMod.gain);
 
       // ---- Schotter: knirschendes Rauschen, solange Räder im Steinfeld rollen
       const gravelMix = gain(1), gravelMod = gain(1), gravelOut = gain(0);
       chain(loop(white, 0.9), filter('bandpass', 1700, 0.8), gain(0.9), gravelMix);
       chain(loop(white, 0.57), filter('lowpass', 420, 0.8), gain(0.7), gravelMix);
-      chain(gravelMix, gravelMod, gravelOut, filter('highpass', 90, 0.7), master);
+      const gravelEnd = filter('highpass', 90, 0.7), gravelGate = gate(gravelEnd, master);
+      chain(gravelMix, gravelMod, gravelOut, gravelEnd);
       chain(loop(wanderBuf, 7.3), gain(0.6), gravelMod.gain);
 
       // ---- Sumpf: tiefes, unruhiges Schmatzen und Blubbern, solange Räder im Schlamm sind
       const mudMix = gain(1), mudMod = gain(1), mudOut = gain(0);
       chain(loop(white, 0.61), filter('lowpass', 320, 0.8), gain(1.4), mudMix);
       chain(loop(white, 0.47), filter('bandpass', 950, 1.1), gain(0.45), mudMix);
-      chain(mudMix, mudMod, mudOut, filter('highpass', 60, 0.7), master);
+      const mudEnd = filter('highpass', 60, 0.7), mudGate = gate(mudEnd, master);
+      chain(mudMix, mudMod, mudOut, mudEnd);
       chain(loop(wanderBuf, 2.3), gain(0.55), mudMod.gain);
 
       // ---- Fahrtwind
@@ -239,6 +254,8 @@
           set(v2.g, 0.1 * Math.pow(clamp((I - 0.3) / 0.7, 0, 1), 1.2), t, 0.05);
           set(scrub.gain, 0.06 * I, t, 0.05);
           set(rumble.gain, 0.2 * I, t, 0.05);
+          raspGate(p.load > 0.02 && p.rpm > 2200, t); tyreGate(I > 0.002, t);
+          waterGate(p.water > 0, t); mudGate(p.mud > 0, t); gravelGate(p.gravel > 0, t);
           const w = clamp(p.speed / 60, 0, 1.3);
           set(wind.gain, 0.11 * w * w, t, 0.2);
           set(windLp.frequency, 300 + 22 * p.speed, t, 0.2);
@@ -474,6 +491,8 @@
   // ------------------------------------------------------------------ Laufzeit
   let ctx = null, graph = null, building = false, enabled = true, volume = 0.7, lastHit = 0, lastRock = 0, lastBoom = 0, wasBoost = false;
   const drive = createDrive();
+  // Handy und Tablet: grösserer Puffer, damit der Ton nicht kratzt, wenn das Gerät warm wird und langsamer rechnet
+  const PHONE = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
   function applyVolume() {
     if (graph) graph.master.gain.setTargetAtTime(enabled ? volume * volume : 0, ctx.currentTime, 0.03);
@@ -484,13 +503,22 @@
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!ctx) {
-      try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { return; }
+      try { ctx = new AC({ latencyHint: PHONE ? 'playback' : 'interactive' }); } catch (e) { return; }
     }
     if (!graph && !building) {
       building = true;
-      buildGraph(ctx).then(function (g) { graph = g; building = false; applyVolume(); }, function () { building = false; });
+      const c = ctx;
+      buildGraph(c).then(function (g) { if (c !== ctx) return; graph = g; building = false; applyVolume(); },
+        function () { if (c === ctx) building = false; });
     }
     if (ctx.state === 'suspended' && !document.hidden) { const p = ctx.resume(); if (p && p.catch) p.catch(function () {}); }
+  }
+  /* Ton ganz abbauen. Beim Einschalten entsteht er neu, das hilft auch, wenn die Tonausgabe des Geräts hängt.
+   * Die Uhr des neuen Tons beginnt bei 0, darum auch die Sperrzeiten zurücksetzen. */
+  function teardown() {
+    const c = ctx;
+    ctx = null; graph = null; building = false; lastHit = lastRock = lastBoom = 0;
+    if (c) { const p = c.close(); if (p && p.catch) p.catch(function () {}); }
   }
   window.addEventListener('pointerdown', unlock, true);
   window.addEventListener('keydown', unlock, true);
@@ -505,7 +533,7 @@
     setEnabled: function (on, gesture) {
       enabled = !!on;
       if (enabled && (gesture || ctx)) unlock();
-      else if (ctx && ctx.state === 'running') { applyVolume(); ctx.suspend(); }
+      else if (!enabled) teardown();
       applyVolume();
     },
     setVolume: function (v) { volume = clamp(v, 0, 1); applyVolume(); },

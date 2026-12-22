@@ -682,6 +682,12 @@ Die Strecke ist in der Draufsicht eine Linie, ein Looping passt da nicht hinein.
 V8 mit Zündfolge, Krümmer- und Rohrresonanz, Basslage, Schubknallen. Virtuelles 6-Gang-Getriebe.
 Reifen und Effekte laufen am Kompressor vorbei. Der Ton startet erst nach einem Klick oder Tastendruck (Browser-Regel).
 
+Kratzen auf dem Handy nach längerem Spielen (gemeldet bei v=96, **Ursache nicht bewiesen**, auf dem Mac nicht nachstellbar).
+Gemessen in WebKit und Node: kein Stau durch Regelbefehle oder Schläge, Motorberechnung über 40 min gleich. Vermutung:
+Das Gerät wird warm, drosselt, und die Tonberechnung kommt nicht mehr nach. WebKit nutzt dabei nur 128 Werte Puffer.
+Seit v=97: stumme Klangteile werden abgehängt (`gate`, Last in WebKit rund 13 → 10 %, Pegel gleich), auf Touch-Geräten
+`latencyHint: 'playback'` (`PHONE`, wirkt in WebKit auf dem Mac messbar nicht), «Ton aus/an» baut den Ton neu auf (`teardown`).
+
 Der Benutzer wollte ausdrücklich: viel Bass, und im Drift normalen Motorklang ohne Stottern. Darum bleibt die Drehzahl
 unter dem Begrenzer (höchstens 6900/min, Begrenzer bei 7150/min).
 
@@ -741,7 +747,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=96 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=97 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.
