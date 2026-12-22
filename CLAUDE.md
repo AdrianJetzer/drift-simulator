@@ -147,6 +147,18 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
   (Regler «Seitenwechsel im Drift», Standard 0.8 s) auf die neue Seite, weich an- und auslaufend (`swT`, `swLim`).
   Vorher riss eine feste Rate die Karosserie herum. Gemessen in Node, 120 km/h, voll Gegenlenken: höchste Drehrate der
   Karosserie 188 °/s vorher, 127 °/s nachher (0.4 s: 141, 1.2 s: 112), halb Gegenlenken 153 → 96 °/s.
+- Gegenlenken fängt den Drift ab (Wunsch: «ich drifte gegen links … wenn ich gegen rechts lenke, dann schiebt es das
+  Kart irgendwie komisch nach rechts vorne … speziell bei kleinen Lenkbewegungen nach rechts»). Vorher blieb das Auto beim
+  Gegenlenken rund 22° quer stehen, die Fahrtrichtung drehte aber schon zur neuen Seite (Direktheit und eine Regel, die
+  beim Einlenken die Karosserie querstellt, zogen die Nase zurück). Jetzt (`counter` in `step`): Je weiter gegengelenkt
+  (bis `counterFull` = Stick 0.35), desto kleiner der Grundwinkel `off`. Er schrumpft weich (Rate bis `counterRate`,
+  wächst langsam an, läuft aus), und zwar indem die Karosserie gerade dreht (`psi` macht die Änderung mit), nicht die
+  Fahrtrichtung. Direktheit und Querstell-Regel sind beim Gegenlenken weich ausgeblendet. Abgefangen (`caught`) wächst
+  der Winkel nicht wieder, bis man wieder deutlich in den Drift lenkt. Die Drift-Seite wechselt erst, wenn das Auto
+  gerade steht (`|off| < 1.5°`), dann folgt der weiche Seitenwechsel. Mit gehaltener Drift-Taste gilt das alles nicht.
+  Gemessen in Node (120 km/h, Linksdrift, dann rechts): Stick 0.2 dreht die Nase in rund 0.7 s von 23° auf 3° gerade,
+  höchstens 56 °/s, die Fahrtrichtung bleibt fast ruhig. Grösster Ruck wie vorher (2.3 k°/s²). Drift ohne Gegenlenken
+  und Slalom unverändert (gleiche Endlage). Prüfskripte lagen im Scratchpad (`arc/left.js`, `flip.js`, `same.js`).
 - Gas weg bremst von selbst wie ein Elektroauto (`regen`).
 - Boost in drei Stufen durch langes Driften. Im Standard ist `boost` 0 und damit aus.
 
@@ -656,9 +668,9 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=75 ist auf dem Server (23.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=76 ist auf dem Server (23.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
-  Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel im Drift.
+  Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).

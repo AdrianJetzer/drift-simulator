@@ -64,6 +64,8 @@
       driftDrag: p.driftDrag / 100,
       driftFade: Math.max(0.05, p.driftFade),
       driftSwitch: Math.max(0.05, p.driftSwitch === undefined ? 0.8 : p.driftSwitch),
+      counterFull: 0.35,                                   // so weit gegengelenkt (Stick), ist der Driftwinkel ganz weg
+      counterRate: 0.9,                                    // so schnell dreht die Nase dabei gerade (rad/s, rund 52 °/s)
       boost: p.boost / 100,
       boostCharge: p.boostCharge,
       steerMax: 35 * RAD
@@ -107,7 +109,7 @@
       const auto = P.autoDrift && latCmd > P.driftG;
       if (s > P.minDrift && Math.abs(st) > 0.2 && (hold || auto)) {
         c.drift = true; c.driftHeld = hold; c.driftDir = hold ? rawSide : (st < 0 ? 1 : -1);
-        c.charge = 0; c.level = 0; c.exitT = 0;
+        c.charge = 0; c.level = 0; c.exitT = 0; c.caught = false;
         if (hold) c.hopT = HOP;
       }
     } else if (c.driftHeld) {
@@ -119,8 +121,8 @@
         // beim Herauskommen stellt das Auto gerade und beginnt keinen Drift zur anderen Seite.
         if (Math.abs(st) > 0.2 && latCmd >= 0.5 * P.driftG) {
           const nd = st < 0 ? 1 : -1;
-          if (nd !== c.driftDir) c.swT = P.driftSwitch;   // Seitenwechsel beginnt
-          c.driftDir = nd;
+          // Die Seite wechselt erst, wenn das Auto durch das Gegenlenken gerade steht; bis dahin fängt es den Drift ab
+          if (nd !== c.driftDir && Math.abs(c.off) < 1.5 * RAD) { c.swT = P.driftSwitch; c.driftDir = nd; }
         }
         c.exitT = latCmd < 0.5 * P.driftG ? c.exitT + dt : 0;
         if (c.exitT > 0.25 || s < P.minDrift * 0.6) endDrift(c, P);
@@ -155,18 +157,41 @@
     const grip = P.gripNormal + (P.gripDrift - P.gripNormal) * dk;
     // Grundwinkel im Drift; wechselt die Seite weich statt schlagartig.
     // Nach dem Drift klingt er nur noch ab: er wächst nicht mehr und wechselt die Seite nicht.
-    const offT = c.drift ? c.driftDir * P.driftAngle * dk
+    let offT = c.drift ? c.driftDir * P.driftAngle * dk
       : Math.sign(c.off) * Math.min(Math.abs(c.off), P.driftAngle * dk);
-    const offRate = Math.min(2.5, swLim);
-    c.off += clamp(offT - c.off, -offRate * dt, offRate * dt);
-    // Direktheit: ein Teil der Drehung geht im Drift sofort in die Fahrtrichtung, der Bogen folgt dem Stick ohne Verzug
-    c.theta += omega * dt * P.driftDirect * dk;
+    // Gegenlenken fängt den Drift ab (Wunsch: «wenn ich gegen rechts lenke, dann schiebt es das Kart irgendwie komisch nach
+    // rechts vorne … speziell bei kleinen Lenkbewegungen»): Der Driftwinkel schrumpft mit dem Gegenlenken, und zwar indem
+    // die Karosserie gerade dreht, nicht die Fahrtrichtung. Gilt nicht, wenn die Drift-Seite schon gewechselt hat.
+    const offSide = Math.sign(c.off);
+    const counter = !c.driftHeld && offSide !== 0 && (!c.drift || c.driftDir === offSide) ? clamp(st * offSide / P.counterFull, 0, 1) : 0;
+    if (counter > 0) { offT *= 1 - counter; c.caught = true; }
+    // abgefangen: der Winkel wächst nicht wieder, bis man wieder deutlich in den Drift lenkt oder die Seite wechselt
+    if (c.caught) {
+      if (st * offSide < -0.3 || c.swT > 0) c.caught = false;
+      else if (Math.abs(offT) > Math.abs(c.off)) offT = c.off;
+    }
+    const offBefore = c.off;
+    if (counter > 0) {                               // weich: nimmt mit dem Gegenlenken zu und läuft am Ende aus
+      c.cr = Math.min(P.counterRate * clamp(counter * 1.5, 0, 1), (c.cr || 0) + 4 * dt);   // Rate wächst weich an
+      const r = Math.min(c.cr, swLim);
+      c.off += clamp((offT - c.off) * Math.min(1, 5 * dt), -r * dt, r * dt);
+    } else {
+      c.cr = 0;
+      const offRate = Math.min(2.5, swLim);
+      c.off += clamp(offT - c.off, -offRate * dt, offRate * dt);
+    }
+    if (counter > 0) c.psi += c.off - offBefore;      // die Nase dreht in die Fahrtrichtung, die Fahrtrichtung bleibt
+    // Direktheit: ein Teil der Drehung geht im Drift sofort in die Fahrtrichtung, der Bogen folgt dem Stick ohne Verzug.
+    // Beim Gegenlenken und am Anfang eines Seitenwechsels nicht: dort dreht zuerst die Karosserie, die Fahrtrichtung folgt.
+    c.theta += omega * dt * P.driftDirect * dk * (1 - counter) * swU * swU;
     const err = wrap(c.psi - c.off - c.theta);
     let chase = err * Math.min(1, grip * dt);
     if (c.drift && err * c.driftDir < 0) {
-      // beim Anstellen nicht nach aussen wegdrehen: stattdessen stellt sich die Karosserie quer
-      chase = 0;
-      c.psi -= clamp(err * Math.min(1, 6 * dt), -swLim * dt, swLim * dt);
+      // beim Anstellen nicht nach aussen wegdrehen: stattdessen stellt sich die Karosserie quer.
+      // Beim Gegenlenken weich ausgeblendet, sonst hält sie die Fahrtrichtung fest und die Nase quer.
+      const w = 1 - clamp(counter * 4, 0, 1);
+      chase *= 1 - w;
+      c.psi -= clamp(err * Math.min(1, 6 * dt), -swLim * dt, swLim * dt) * w;
     }
     c.theta += chase;
     beta = wrap(c.psi - c.theta);
