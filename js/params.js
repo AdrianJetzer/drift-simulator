@@ -104,6 +104,8 @@
           hint: 'Bei gehaltener Drift-Taste: wie stark der Stick den Bogen enger oder weiter macht.' },
         { key: 'driftDrag', label: 'Tempoverlust im Drift', min: 0, max: 60, step: 1, def: 30, unit: '%', dec: 0,
           hint: '0 = driftet ohne langsamer zu werden.' },
+        { key: 'driftSwitch', label: 'Seitenwechsel im Drift', min: 0.1, max: 2, step: 0.05, def: 0.8, unit: 's', dec: 2,
+          hint: 'Wie lange das Auto beim Gegenlenken braucht, um auf die andere Drift-Seite zu schwenken. Hoch = weich, tief = ruckartig.' },
         { key: 'driftFade', label: 'Drift ausklingen', min: 0.05, max: 3, step: 0.05, def: 1, unit: 's', dec: 2,
           hint: 'Wie lange das Auto nach dem Drift noch nachrutscht, bis es wieder voll greift. Hoch = bleibt länger quer.' },
         { key: 'boost', label: 'Drift-Boost', min: 0, max: 80, step: 5, def: 0, unit: '%', dec: 0,

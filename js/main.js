@@ -1600,16 +1600,18 @@
       // Aufsammeln: Auto über der Platte, am Boden
       const dx = car.x - p.x, dy = car.y - p.y, al = dx * p.ux + dy * p.uy, la = -dx * p.uy + dy * p.ux;
       if (!car.air && !car.loop && Math.abs(al) < PAD.half + 1.7 && Math.abs(la) < PAD.half + 0.8 && Math.abs(car.z - p.h) < 1.2) {
-        if (ammo > 0 || shield.held || homing.held) {  // Platz besetzt: erst das Power-Up benutzen
+        if (ammo > 0 || shield.held || homing.held || mineItem.held || mineItem.queue > 0) {  // Platz besetzt: erst das Power-Up benutzen
           const now = performance.now();
-          if (now - noAmmoT > 2500) { noAmmoT = now; flash(shield.held ? 'Erst das Schild einschalten' : homing.held ? 'Erst die Lenkrakete abfeuern' : 'Erst alle Raketen abfeuern'); }
+          if (now - noAmmoT > 2500) { noAmmoT = now; flash(shield.held ? 'Erst das Schild einschalten' : homing.held ? 'Erst die Lenkrakete abfeuern'
+            : mineItem.held ? 'Erst die Minen abwerfen' : 'Erst alle Raketen abfeuern'); }
           continue;
         }
         p.off = PAD.off;
-        const pick = Math.random();
-        if (pick < 1 / 3) { ammo = PAD.give; flash('+' + PAD.give + ' Raketen'); }
-        else if (pick < 2 / 3) { shield.held = true; flash('Schild! Mit Leertaste einschalten'); }
-        else { homing.held = true; flash('Lenkrakete! Sie jagt das nächste Auto vor dir'); }
+        const pick = Math.random();                 // je ein Viertel
+        if (pick < 0.25) { ammo = PAD.give; flash('+' + PAD.give + ' Raketen'); }
+        else if (pick < 0.5) { shield.held = true; flash('Schild! Mit Leertaste einschalten'); }
+        else if (pick < 0.75) { homing.held = true; flash('Lenkrakete! Sie jagt das nächste Auto vor dir'); }
+        else { mineItem.held = true; flash('Minen! Mit Leertaste hinten abwerfen'); }
         DS.Audio.pickup();
         wallHit = Math.max(wallHit, 2.5);
         hud.ammoGot = true;
@@ -1635,7 +1637,7 @@
   const MSL = { MAX: 8, OWN: 4, speed: 115, accel: 75, eject: 0.28, life: 6, alt: 0.55, cool: 0.55 };
   const missiles = [], missilePool = [];
   const missileTargets = [];                       // { x, y, z, r, onHit(m) }: für andere Autos, später
-  let fireCool = 0, wantFire = false, camShake = 0;
+  let fireCool = 0, wantFire = false;
   const surfM = { h: 0, gap: false, gl: 0, b: 0, lx: 0, ly: 0, seg: 0, lat: 0 }, nearM = { dist: 0, idx: 0, seg: 0, t: 0, nx: 0, ny: 0 };
   (function () {
     const white = new THREE.MeshStandardMaterial({ color: 0xd9dbe0, roughness: 0.32, metalness: 0.65 });
@@ -1703,7 +1705,7 @@
   const boomFlash = { t: 1, m: new THREE.Sprite(new THREE.SpriteMaterial({ map: radTex([[0, 'rgba(255,255,240,1)'], [0.25, 'rgba(255,220,150,0.8)'],
     [1, 'rgba(255,140,60,0)']]), color: 0xffffff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })) };
   boomFlash.m.layers.set(1); boomFlash.m.position.y = -500; scene.add(boomFlash.m);
-  const boomLight = new THREE.PointLight(0xffa458, 0, 90, 2);
+  const boomLight = new THREE.PointLight(0xffa458, 0, 150, 2);
   boomLight.position.set(0, -500, 0);
   scene.add(boomLight);
 
@@ -1724,7 +1726,7 @@
       car.vy + s * (5 + Math.random() * 10) + (Math.random() - 0.5) * 6, 1 + Math.random() * 3, 0.02, 0.2 + Math.random() * 0.3, 0.9);
     susp.pv += 0.5; susp.hv -= 0.4;                 // Rückstoss: die Nase hebt sich kurz
     wallHit = Math.max(wallHit, 3);
-    camShake = Math.max(camShake, 0.06);
+    addShake(0.06);
     DS.Audio.launch(1);
     netSend({ t: 'fx', k: 'm', d: [r3(m.x), r3(m.y), r3(m.z), r3(m.dir), r3(m.v), r3(m.vz)] });
     return true;
@@ -1743,50 +1745,282 @@
   function explode(m, hx, hy, hz) {
     m.slot.busy = false; m.slot.g.position.y = -500; m.slot.g.scale.setScalar(1);
     missiles.splice(missiles.indexOf(m), 1);
-    boomAt(hx, hy, hz);
+    boomAt(hx, hy, hz, m.blocked ? 'shield' : m.homing ? 'homing' : 'rocket', { dir: m.dir });
   }
-  function boomAt(hx, hy, hz) {
-    const R = Math.random;
+  /* Explosionen: jede Waffe hat ihre eigene (Wunsch: «die Explosionen müssen bei allen Waffen anders sein. Und etwas
+   * schöner mit mehr bass»). BOOM[type] hält Licht, Farbe, Druckwelle, Kamera, Vibration und Schub. type: rocket,
+   * homing, mine, car, tank (zweiter Schlag beim Auto, ohne eigenen Ton), shield (Schild wehrt ab, blau). */
+  const BOOM = {
+    rocket: { light: 7000, col: 0xffa25a, decay: 8, ring: 22, ringCol: 0xffb070, flash: 1, shake: [0.45, 24, 9, 0], rumble: 12, push: 9, wave: 0.9, vib: [60] },
+    homing: { light: 14000, col: 0xffb466, decay: 2.6, ring: 40, ringCol: 0xffc080, flash: 1.6, shake: [0.9, 7, 2.6, 0.2], rumble: 18, push: 16, wave: 1.6, vib: [120, 40, 200] },
+    mine: { light: 4000, col: 0xffa060, decay: 7, ring: 18, ringCol: 0xc9a27a, flash: 0.7, shake: [0.55, 12, 6, 0.9], rumble: 14, push: 8, wave: 1.1, vib: [90, 30, 60] },
+    car: { light: 9000, col: 0xff9a50, decay: 4, ring: 30, ringCol: 0xffb070, flash: 1.2, shake: [0.8, 16, 4, 0.3], rumble: 20, push: 12, wave: 1.3, vib: [100, 60, 220] },
+    tank: { light: 12000, col: 0xffb060, decay: 3, ring: 34, ringCol: 0xffc080, flash: 1.5, shake: [0.6, 9, 3.5, 0.3], rumble: 16, push: 12, wave: 1.4, vib: null },
+    shield: { light: 6000, col: 0x5ab8ff, decay: 9, ring: 16, ringCol: 0x66ccff, flash: 0.8, shake: [0.3, 30, 10, 0], rumble: 8, push: 6, wave: 0.7, vib: [40] }
+  };
+  const blueSparks = makeDrops(2500, { color: 0x7fdcff, gravity: 3, drag: 0.8, grow: 0, soft: false, additive: true, maxPx: 7, order: 9 });
+  const blueGlow = makeDrops(400, { color: 0x3a9cff, gravity: -0.5, drag: 2.5, grow: 2.2, soft: true, additive: true, maxPx: 700, order: 9 });
+  boomFx.push(blueSparks, blueGlow);
+  const C_DIRT = [0.34, 0.27, 0.19];
+  let boomLightDecay = 7;
+  function boomAt(hx, hy, hz, type, opt) {
+    type = BOOM[type] ? type : 'rocket';
+    const B = BOOM[type], R = Math.random, dir = opt && opt.dir !== undefined ? opt.dir : R() * 6.283;
+    const dx = Math.cos(dir), dy = Math.sin(dir);
     let gh = hz - 0.5;
     if (track.hasHeight) { track.surface(hx, hy, surfM, hz); gh = surfM.gap ? hz - 2 : surfM.h; } else gh = 0;
-    for (let k = 0; k < 120; k++) {                  // Feuerball: heller Kern und orange Hülle
-      const a = R() * 6.283, sp = 2 + R() * 11, up = 2 + R() * 9;
-      fireCore.emit(hx, hy, hz + 0.4, Math.cos(a) * sp * 0.5, Math.sin(a) * sp * 0.5, up * 0.7, 1.4 + R() * 1.6, 0.35 + R() * 0.4, 0.6);
-      fireOuter.emit(hx + (R() - 0.5) * 2, hy + (R() - 0.5) * 2, hz + 0.3 + R() * 1.5, Math.cos(a) * sp, Math.sin(a) * sp, up,
-        1.8 + R() * 2.4, 0.6 + R() * 0.8, 0.5);
+    if (type === 'rocket') {                         // kurz, hart, nach vorn gerichtet
+      for (let k = 0; k < 80; k++) {
+        const a = R() * 6.283, sp = 2 + R() * 8, fw = 6 + R() * 16;
+        fireCore.emit(hx, hy, hz + 0.3, Math.cos(a) * sp * 0.4 + dx * fw * 0.6, Math.sin(a) * sp * 0.4 + dy * fw * 0.6, 1 + R() * 3, 1 + R() * 1.2, 0.25 + R() * 0.25, 0.6);
+        fireOuter.emit(hx, hy, hz + 0.3 + R(), Math.cos(a) * sp + dx * fw, Math.sin(a) * sp + dy * fw, 1 + R() * 4, 1.2 + R() * 1.8, 0.35 + R() * 0.4, 0.5);
+      }
+      for (let k = 0; k < 40; k++) {
+        const a = R() * 6.283, sp = R() * 3;
+        boomSmoke.emit(hx + dx * R() * 6, hy + dy * R() * 6, hz + 0.6 + R() * 1.5, Math.cos(a) * sp + dx * 3, Math.sin(a) * sp + dy * 3, 2 + R() * 3,
+          1.2 + R() * 1.4, 2 + R() * 2, 0.22);
+      }
+      for (let k = 0; k < 300; k++) {
+        const a = R() * 6.283, sp = 4 + R() * 14, fw = 10 + R() * 26;
+        embers.emit(hx, hy, hz + 0.3, Math.cos(a) * sp + dx * fw, Math.sin(a) * sp + dy * fw, 1 + R() * 9, 0.015 + R() * 0.025, 0.35 + R() * 0.8, 0.95);
+      }
+      for (let k = 0; k < 18; k++) spray.emitV(hx, hy, hz + 0.3, dx * (6 + R() * 10) + (R() - 0.5) * 8, dy * (6 + R() * 10) + (R() - 0.5) * 8, 3 + R() * 7, C_CHIP, 0.05 + R() * 0.07);
+    } else if (type === 'homing' || type === 'tank') { // gross und rund, steigt auf zur kleinen Pilzwolke
+      const big = type === 'homing' ? 1 : 0.7;
+      for (let k = 0; k < 200 * big; k++) {
+        const a = R() * 6.283, sp = 2 + R() * 9, up = 5 + R() * 10;
+        fireCore.emit(hx, hy, hz + 0.6, Math.cos(a) * sp * 0.45, Math.sin(a) * sp * 0.45, up * 0.8, 1.8 + R() * 2.2, 0.45 + R() * 0.5, 0.65);
+        fireOuter.emit(hx + (R() - 0.5) * 3, hy + (R() - 0.5) * 3, hz + 0.4 + R() * 2, Math.cos(a) * sp, Math.sin(a) * sp, up, 2.4 + R() * 3,
+          0.8 + R() * 0.9, 0.5);
+      }
+      for (let k = 0; k < 90 * big; k++) {          // Stiel der Pilzwolke
+        const a = R() * 6.283, sp = R() * 1.5;
+        boomSmoke.emit(hx + (R() - 0.5) * 2, hy + (R() - 0.5) * 2, hz + 1 + R() * 3, Math.cos(a) * sp, Math.sin(a) * sp, 6 + R() * 6,
+          1.8 + R() * 1.6, 3.5 + R() * 2.5, 0.34);
+      }
+      for (let k = 0; k < 110 * big; k++) {         // Hut: Ring, der oben auseinandergeht
+        const a = R() * 6.283, sp = 3 + R() * 4;
+        boomSmoke.emit(hx + Math.cos(a) * 1.5, hy + Math.sin(a) * 1.5, hz + 3 + R() * 2, Math.cos(a) * sp, Math.sin(a) * sp, 9 + R() * 4,
+          2.4 + R() * 2.2, 4 + R() * 3, 0.32);
+      }
+      for (let k = 0; k < 260 * big; k++) {
+        const a = R() * 6.283, sp = 6 + R() * 24, up = 4 + R() * 16;
+        embers.emit(hx, hy, hz + 0.5, Math.cos(a) * sp, Math.sin(a) * sp, up, 0.015 + R() * 0.03, 0.6 + R() * 1.4, 0.95);
+      }
+      for (let k = 0; k < 30 * big; k++) { const a = R() * 6.283, sp = 4 + R() * 14; spray.emitV(hx, hy, hz + 0.4, Math.cos(a) * sp, Math.sin(a) * sp, 5 + R() * 12, C_CHIP, 0.06 + R() * 0.1); }
+    } else if (type === 'mine') {                    // von unten nach oben: Dreck- und Erdfontäne, Brocken fallen zurück
+      for (let k = 0; k < 500; k++) {
+        const a = R() * 6.283, sp = R() * 5;
+        mudClumps.emit(hx + (R() - 0.5), hy + (R() - 0.5), hz + 0.2, Math.cos(a) * sp, Math.sin(a) * sp, 9 + R() * 14, 0.03 + R() * 0.06, 1.2 + R() * 1.2, 1);
+      }
+      for (let k = 0; k < 70; k++) {
+        const a = R() * 6.283, sp = R() * 3;
+        mudMist.emit(hx + (R() - 0.5) * 2, hy + (R() - 0.5) * 2, hz + 0.5 + R() * 4, Math.cos(a) * sp, Math.sin(a) * sp, 3 + R() * 6, 1.5 + R() * 2, 1.8 + R() * 1.6, 0.5);
+      }
+      for (let k = 0; k < 40; k++) {
+        const a = R() * 6.283, sp = 1 + R() * 3;
+        fireCore.emit(hx, hy, hz + 0.3, Math.cos(a) * sp, Math.sin(a) * sp, 3 + R() * 6, 0.8 + R() * 1, 0.2 + R() * 0.2, 0.55);
+        fireOuter.emit(hx, hy, hz + 0.3, Math.cos(a) * sp * 1.4, Math.sin(a) * sp * 1.4, 4 + R() * 8, 1 + R() * 1.4, 0.3 + R() * 0.3, 0.45);
+      }
+      for (let k = 0; k < 40; k++) { const a = R() * 6.283, sp = R() * 6; spray.emitV(hx, hy, hz + 0.2, Math.cos(a) * sp, Math.sin(a) * sp, 8 + R() * 12, C_DIRT, 0.06 + R() * 0.12); }
+    } else if (type === 'car') {                     // erster Knall, die Teile fliegen
+      for (let k = 0; k < 110; k++) {
+        const a = R() * 6.283, sp = 2 + R() * 10, up = 2 + R() * 8;
+        fireCore.emit(hx, hy, hz + 0.4, Math.cos(a) * sp * 0.5, Math.sin(a) * sp * 0.5, up * 0.7, 1.4 + R() * 1.4, 0.3 + R() * 0.35, 0.6);
+        fireOuter.emit(hx + (R() - 0.5) * 2, hy + (R() - 0.5) * 2, hz + 0.3 + R(), Math.cos(a) * sp, Math.sin(a) * sp, up, 1.8 + R() * 2, 0.5 + R() * 0.6, 0.5);
+      }
+      for (let k = 0; k < 220; k++) {
+        const a = R() * 6.283, sp = 6 + R() * 20, up = 2 + R() * 12;
+        embers.emit(hx, hy, hz + 0.3, Math.cos(a) * sp, Math.sin(a) * sp, up, 0.015 + R() * 0.03, 0.5 + R() * 1.1, 0.95);
+      }
+    } else {                                         // Schild: blauer Energieblitz, Funken prallen ab, kein Feuer
+      for (let k = 0; k < 220; k++) {
+        const a = R() * 6.283, el = (R() - 0.3) * 1.6, sp = 8 + R() * 18;
+        blueSparks.emit(hx, hy, hz, Math.cos(a) * Math.cos(el) * sp, Math.sin(a) * Math.cos(el) * sp, Math.sin(el) * sp + 3, 0.015 + R() * 0.02, 0.3 + R() * 0.6, 1);
+      }
+      for (let k = 0; k < 40; k++) {
+        const a = R() * 6.283, sp = 1 + R() * 3;
+        blueGlow.emit(hx, hy, hz, Math.cos(a) * sp, Math.sin(a) * sp, R() * 2, 1 + R() * 1.4, 0.25 + R() * 0.3, 0.6);
+      }
     }
-    for (let k = 0; k < 110; k++) {                  // Rauchsäule, steigt hoch und wird breit
-      const a = R() * 6.283, sp = R() * 5;
-      boomSmoke.emit(hx + (R() - 0.5) * 3, hy + (R() - 0.5) * 3, hz + 0.8 + R() * 3, Math.cos(a) * sp, Math.sin(a) * sp, 3 + R() * 7,
-        2 + R() * 2.4, 3 + R() * 3, 0.3);
-    }
-    boomFlash.t = 0; boomFlash.m.position.set(hx, hz + 1.2, -hy);   // greller Blitz
-    for (let k = 0; k < 220; k++) {                  // Funken
-      const a = R() * 6.283, sp = 6 + R() * 22, up = 2 + R() * 14;
-      embers.emit(hx, hy, hz + 0.3, Math.cos(a) * sp, Math.sin(a) * sp, up, 0.015 + R() * 0.03, 0.5 + R() * 1.1, 0.95);
-    }
-    for (let k = 0; k < 26; k++) {                   // Trümmer
-      const a = R() * 6.283, sp = 4 + R() * 12;
-      spray.emitV(hx, hy, hz + 0.3, Math.cos(a) * sp, Math.sin(a) * sp, 4 + R() * 10, C_CHIP, 0.06 + R() * 0.08);
-    }
+    // Blitz, Druckring am Boden, Brandfleck oder Krater
+    boomFlash.t = 0; boomFlash.m.position.set(hx, hz + 1.2, -hy); boomFlash.k = B.flash;
+    boomFlash.m.material.color.setHex(type === 'shield' ? 0x9fdcff : 0xffffff);
     const ring = rings.reduce(function (a, b) { return a.t > b.t ? a : b; });
-    ring.t = 0; ring.m.position.set(hx, gh + 0.09, -hy);
-    if (hz - gh < 3) {                               // Brandfleck auf dem Boden
-      const s = 3.5 + R() * 2;
+    ring.t = 0; ring.size = B.ring; ring.m.position.set(hx, gh + 0.09, -hy); ring.m.material.color.setHex(B.ringCol);
+    if (hz - gh < 3 && type !== 'shield') {
+      const s = type === 'mine' ? 5 + R() * 1.5 : type === 'homing' ? 6 + R() * 2 : 3.5 + R() * 2;
       scorch.setMatrixAt(scorchNext, new THREE.Matrix4().compose(new THREE.Vector3(hx, gh + 0.055, -hy),
         new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 6.28), new THREE.Vector3(s, 1, s)));
       scorch.instanceMatrix.needsUpdate = true;
       scorchNext = (scorchNext + 1) % SCORCH_MAX;
     }
-    boomLight.position.set(hx, hz + 2, -hy); boomLight.intensity = 5000;
+    // Licht wie im Film: die ganze Umgebung leuchtet kurz in der Farbe der Explosion, dann Nachglühen
+    if (B.light >= boomLight.intensity * 0.6) {
+      boomLight.position.set(hx, hz + 2.5, -hy); boomLight.intensity = B.light; boomLight.color.setHex(B.col); boomLightDecay = B.decay;
+    }
     const d = camera.position.distanceTo(new THREE.Vector3(hx, hz, -hy)), near = clamp(1 - d / 260, 0.08, 1);
-    DS.Audio.boom(near);
-    wallHit = Math.max(wallHit, 12 * near * near);
-    camShake = Math.max(camShake, 0.55 * near * near);
+    if (!(opt && opt.silent)) DS.Audio.boom(near, type === 'tank' ? 'homing' : type);
+    wallHit = Math.max(wallHit, B.rumble * near * near);
+    addShake(B.shake[0] * near * near, B.shake[1], B.shake[2], B.shake[3]);
+    addWave(hx, hz + 0.8, -hy, B.wave * near);
+    if (B.vib && touch.on && near > 0.35 && navigator.vibrate) { try { navigator.vibrate(B.vib); } catch (e) { /* nicht erlaubt */ } }
+    // Druckwelle schubst das eigene Auto
+    const cd = Math.hypot(car.x - hx, car.y - hy);
+    if (cd < B.push * 1.8 && cd > 0.5 && !car.loop && wreck.t <= 0 && Math.abs(car.z - hz) < 4) {
+      const k = (1 - cd / (B.push * 1.8)) * B.push * 0.45, nx = (car.x - hx) / cd, ny = (car.y - hy) / cd;
+      if (ui.mode === 'arcade') {
+        const vx = Math.cos(car.theta) * car.s + nx * k, vy = Math.sin(car.theta) * car.s + ny * k;
+        const sp = Math.hypot(vx, vy), fwd = vx * Math.cos(car.psi) + vy * Math.sin(car.psi) >= 0;
+        car.s = fwd ? sp : -sp; if (sp > 0.2) car.theta = fwd ? Math.atan2(vy, vx) : Math.atan2(-vy, -vx);
+      } else { car.vx += nx * k; car.vy += ny * k; }
+      susp.hv += k * 0.25; susp.rv += (nx * -Math.sin(car.psi) + ny * Math.cos(car.psi)) * k * 0.2;
+    }
     for (let k = 0; k < missileTargets.length; k++) {   // Druckwelle trifft Ziele in der Nähe
       const tg = missileTargets[k];
       if (tg.onBlast && Math.hypot(tg.x - hx, tg.y - hy) < 8) tg.onBlast(hx, hy, hz);
     }
+  }
+  // Brennendes Wrack, davonrollendes Rad, verzögerte zweite Explosion
+  const burns = [], later = [], rolls = [];
+  (function () {
+    const geo = new THREE.TorusGeometry(0.27, 0.11, 8, 18), mat = new THREE.MeshStandardMaterial({ color: 0x151517, roughness: 0.9 });
+    for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.position.y = -500; scene.add(m); rolls.push({ m: m, t: 9 }); }
+  })();
+  function addBurn(x, y, z, dur) { burns.push({ x: x, y: y, z: z, t: dur, acc: 0 }); }
+  function rollWheel(x, y, z) {
+    const w = rolls.reduce(function (a, b) { return a.t > b.t ? a : b; });
+    const a = Math.random() * 6.283, sp = 7 + Math.random() * 6;
+    Object.assign(w, { x: x, y: y, z: z + 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: 5 + Math.random() * 3, t: 0, dir: a, spin: 0 });
+  }
+  function updateBooms(dt) {
+    for (let i = later.length - 1; i >= 0; i--) { later[i].t -= dt; if (later[i].t <= 0) { const f = later[i].f; later.splice(i, 1); f(); } }
+    for (let i = burns.length - 1; i >= 0; i--) {
+      const b = burns[i];
+      b.t -= dt;
+      if (b.t <= 0) { burns.splice(i, 1); continue; }
+      b.acc += dt * 60;
+      while (b.acc >= 1) {
+        b.acc -= 1;
+        const R = Math.random;
+        fireOuter.emit(b.x + (R() - 0.5) * 2.4, b.y + (R() - 0.5) * 2.4, b.z + 0.4 + R() * 0.6, (R() - 0.5), (R() - 0.5), 2 + R() * 2, 0.5 + R() * 0.6, 0.35 + R() * 0.3, 0.45);
+        if (R() < 0.55) boomSmoke.emit(b.x + (R() - 0.5) * 2, b.y + (R() - 0.5) * 2, b.z + 1.2, (R() - 0.5) * 0.6, (R() - 0.5) * 0.6, 2.5 + R() * 2.5, 0.8 + R() * 0.8, 1.8 + R() * 1.4, 0.3);
+      }
+    }
+    for (let k = 0; k < rolls.length; k++) {
+      const w = rolls[k];
+      if (w.t >= 2.4) { if (w.m.position.y > -400) w.m.position.y = -500; continue; }
+      w.t += dt;
+      w.vz -= 9.81 * dt; w.x += w.vx * dt; w.y += w.vy * dt; w.z += w.vz * dt;
+      let gh = 0;
+      if (track.hasHeight) { track.surface(w.x, w.y, surfM, w.z); gh = surfM.gap ? -50 : surfM.h; }
+      if (w.z < gh + 0.38) { w.z = gh + 0.38; w.vz = Math.abs(w.vz) > 2 ? -w.vz * 0.35 : 0; const f = Math.exp(-dt * 0.8); w.vx *= f; w.vy *= f; }
+      w.spin += Math.hypot(w.vx, w.vy) / 0.38 * dt;
+      w.m.position.set(w.x, w.z, -w.y);
+      w.m.rotation.set(0, Math.atan2(w.vy, w.vx) + Math.PI / 2, 0); w.m.rotateX(w.spin);
+    }
+  }
+
+  // Kamera wackelt je nach Art: Stärke a, Frequenz f, Abklingen dec, Anteil nach oben up
+  const shake = { a: 0, f: 20, dec: 6, up: 0, t: 0 };
+  function addShake(a, f, dec, up) {
+    if (a <= shake.a * 0.8) return;
+    shake.a = a; shake.f = f || 22; shake.dec = dec || 6; shake.up = up || 0; shake.t = 0;
+  }
+  function applyShake(dt) {
+    if (shake.a < 0.002) { shake.a = 0; return; }
+    shake.t += dt;
+    const w = shake.t * shake.f * 6.283, a = shake.a;
+    camera.position.x += a * (0.6 * Math.sin(w) + 0.4 * (Math.random() - 0.5));
+    camera.position.z += a * (0.6 * Math.cos(w * 1.13) + 0.4 * (Math.random() - 0.5));
+    camera.position.y += a * (0.5 * Math.sin(w * 0.87) + 0.3 * (Math.random() - 0.5)) + shake.up * a * Math.exp(-shake.t * 8) * 1.5;
+    shake.a *= Math.exp(-dt * shake.dec);
+  }
+
+  // Druckwelle im Bild: das Bild verzerrt sich kurz wie Hitzeflimmern in einem Ring, der schnell wächst.
+  // Nur solange eine Welle läuft, wird über einen Zwischenpuffer gezeichnet (post), sonst direkt.
+  const post = { rt: null, scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), waves: [], size: new THREE.Vector2() };
+  post.mat = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: null }, uWaves: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+      uAspect: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: [
+      'uniform sampler2D tDiffuse; uniform vec4 uWaves[4]; uniform float uAspect; varying vec2 vUv;',
+      'void main() {',
+      '  vec2 uv = vUv;',
+      '  for (int i = 0; i < 4; i++) {',
+      '    vec4 w = uWaves[i];',
+      '    if (w.w <= 0.0) continue;',
+      '    vec2 d = vUv - w.xy; d.x *= uAspect;',
+      '    float r = length(d), band = 0.03 + w.z * 0.18;',
+      '    float k = 1.0 - smoothstep(0.0, band, abs(r - w.z));',
+      '    vec2 n = d / max(r, 1e-4); n.x /= uAspect;',
+      '    uv -= n * k * w.w * 0.035 * sign(r - w.z);',
+      '  }',
+      '  gl_FragColor = texture2D(tDiffuse, uv);',
+      '  #include <colorspace_fragment>',
+      '}'].join('\n'),
+    depthTest: false, depthWrite: false
+  });
+  post.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post.mat));
+  const waveV = new THREE.Vector3();
+  // Zwischenpuffer in sRGB: so gelten für die Szene dieselben Shader wie beim direkten Zeichnen (kein Neuübersetzen)
+  function postTarget() {
+    renderer.getDrawingBufferSize(post.size);
+    if (!post.rt || post.rt.width !== post.size.x || post.rt.height !== post.size.y) {
+      if (post.rt) post.rt.dispose();
+      post.rt = new THREE.WebGLRenderTarget(post.size.x, post.size.y, { samples: 4, colorSpace: THREE.SRGBColorSpace });
+    }
+    return post.rt;
+  }
+  function addWave(x, y, z, strength) {
+    if (strength < 0.05) return;
+    if (post.waves.length >= 4) post.waves.shift();
+    post.waves.push({ x: x, y: y, z: z, t: 0, s: Math.min(1.6, strength) });
+  }
+  function renderMain(dt) {
+    for (let i = post.waves.length - 1; i >= 0; i--) { post.waves[i].t += dt / 0.5; if (post.waves[i].t >= 1) post.waves.splice(i, 1); }
+    if (!post.waves.length) { renderer.render(scene, camera); return; }
+    postTarget();
+    const U = post.mat.uniforms;
+    U.uAspect.value = post.size.x / Math.max(1, post.size.y);
+    for (let k = 0; k < 4; k++) {
+      const w = post.waves[k], v = U.uWaves.value[k];
+      if (!w) { v.set(0, 0, 0, 0); continue; }
+      waveV.set(w.x, w.y, w.z).project(camera);
+      if (waveV.z > 1) { v.set(0, 0, 0, 0); continue; }      // hinter der Kamera
+      v.set(waveV.x * 0.5 + 0.5, waveV.y * 0.5 + 0.5, 0.02 + 0.55 * Math.sqrt(w.t), w.s * (1 - w.t) * (1 - w.t));
+    }
+    renderer.setRenderTarget(post.rt);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    U.tDiffuse.value = post.rt.texture;
+    renderer.render(post.scene, post.cam);
+  }
+
+  // Zeitlupe, wenn das eigene Auto zerstört wird: 0.6 s halbe Geschwindigkeit, der Ton wird dumpf
+  const slowmo = { t: 0 };
+  function startSlowmo() { slowmo.t = 0.6; DS.Audio.muffle(0.6); }
+
+  // Vorführung: alle Explosionen nacheinander vor dem Auto (Knopf «Explosionen vorführen»)
+  function demoBooms() {
+    const steps = [
+      ['1/6 Rakete', function (p) { boomAt(p.x, p.y, p.z + 0.6, 'rocket', { dir: p.dir }); }],
+      ['2/6 Lenkrakete', function (p) { boomAt(p.x, p.y, p.z + 0.6, 'homing'); }],
+      ['3/6 Mine', function (p) { boomAt(p.x, p.y, p.z + 0.3, 'mine'); }],
+      ['4/6 Auto explodiert', function (p) { carBoom(p.x, p.y, p.z, 0xe63946); }],
+      ['5/6 Schild wehrt ab', function (p) { boomAt(p.x, p.y, p.z + 0.8, 'shield'); }],
+      ['6/6 Zeitlupe: das eigene Auto', function () { myWreck('der Vorführung'); }]
+    ];
+    steps.forEach(function (st, k) {
+      later.push({ t: 0.2 + k * 3.2, f: function () {
+        flash(st[0]);
+        track.nearest(car.x, car.y, near, car.z);
+        const i = (near.idx + Math.round(28 / track.ds)) % track.N;
+        const p = { x: track.px[i], y: track.py[i], z: track.hasHeight ? track.hAt(i, 0, 0) : 0, dir: car.psi };
+        st[1](p);
+      } });
+    });
   }
 
   // ------------------------------------------------------------------ Lenkrakete (Power-Up)
@@ -1828,7 +2062,7 @@
     for (let k = 0; k < 20; k++) trailSmoke.emit(m.x, m.y, m.z, car.vx * 0.4 + (Math.random() - 0.5) * 3, car.vy * 0.4 + (Math.random() - 0.5) * 3,
       Math.random() * 1.5, 0.3 + Math.random() * 0.3, 0.8 + Math.random() * 0.8, 0.35);
     susp.pv += 0.5; susp.hv -= 0.4;
-    wallHit = Math.max(wallHit, 3); camShake = Math.max(camShake, 0.08);
+    wallHit = Math.max(wallHit, 3); addShake(0.08);
     DS.Audio.launch(1);
     flash('Lenkrakete los!');
     netSend({ t: 'fx', k: 'h', d: [r3(m.s), r3(m.n), r3(m.z), r3(m.v)] });
@@ -1889,13 +2123,158 @@
     if (Math.hypot(best.x - m.x, best.y - m.y, best.z + 0.6 - m.z) > HOM.hit) return false;
     if (m.remote) return false;                          // fremde Lenkrakete: der Schütze meldet den Treffer
     if (best.who === 'me') {
-      if (shield.on > 0) { shieldMat.uniforms.uHit.value = 1; flash('Schild hält!'); return true; }
+      if (shield.on > 0) { shieldMat.uniforms.uHit.value = 1; m.blocked = true; flash('Schild hält!'); return true; }
       netSend({ t: 'fx', k: 'hit', d: [net.id, r3(m.x), r3(m.y), r3(m.z)] });
       myWreck('der eigenen Lenkrakete');
       return true;
     }
     best.r.target.onHit(m);
     return true;
+  }
+
+  // ------------------------------------------------------------------ Minen (Power-Up)
+  /* Wunsch: «Mienen! Es fallen drei Stück hinten raus und bleiben am Boden. Bei Kontakt mit Auto explodieren sie, oder nach
+   * 5 Sekunden.» Leertaste oder □ wirft alle drei auf einmal hinten ab, leicht gefächert. Sie rutschen aus und liegen
+   * dann still, ein rotes Licht blinkt immer schneller. Berührt ein Auto eine Mine, explodiert sie und das Auto auch
+   * (ein Schild schützt). Nach MINE.life Sekunden explodiert sie von selbst, und wer näher als MINE.blast Meter steht,
+   * explodiert mit. Das eigene Auto löst eigene Minen erst nach MINE.armOwn Sekunden aus.
+   * Online: Jedes Spiel entscheidet selbst, ob das eigene Auto eine Mine berührt, und meldet es (fx «mx»). Abwurf als
+   * fx «mi» (je Mine eine Meldung). */
+  const MINE = { life: 5, blast: 3.5, armOwn: 1.0, arm: 0.3, touch: 1.45, gap: 0.5, POOL: 15 };
+  const mineItem = { held: false, queue: 0, wait: 0 };   // queue: Minen, die noch fallen (alle 0.5 s eine)
+  const mines = [], minePool = [];
+  let mineNext = 1;
+  (function () {
+    const bodyM = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.45, metalness: 0.7 });
+    const ringM = new THREE.MeshStandardMaterial({ color: 0xd8a400, roughness: 0.5, metalness: 0.3 });
+    const bodyG = new THREE.CylinderGeometry(0.34, 0.4, 0.14, 22).translate(0, 0.07, 0);
+    const domeG = new THREE.SphereGeometry(0.22, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.13, 0);
+    const ringG = new THREE.TorusGeometry(0.36, 0.03, 6, 24).rotateX(Math.PI / 2).translate(0, 0.1, 0);
+    const pinG = new THREE.CylinderGeometry(0.025, 0.025, 0.12, 6);
+    const ledG = new THREE.SphereGeometry(0.055, 10, 6);
+    const glowT = radTex([[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(255,90,60,0.6)'], [1, 'rgba(255,40,20,0)']]);
+    for (let k = 0; k < MINE.POOL; k++) {
+      const g = new THREE.Group();
+      const add = function (geo, mat) { const o = new THREE.Mesh(geo, mat); o.castShadow = true; g.add(o); return o; };
+      add(bodyG, bodyM); add(domeG, bodyM); add(ringG, ringM);
+      for (let p = 0; p < 6; p++) {                    // Zünder rundherum
+        const pin = add(pinG, ringM), a = p / 6 * Math.PI * 2;
+        pin.position.set(Math.cos(a) * 0.25, 0.2, Math.sin(a) * 0.25);
+      }
+      const ledM = new THREE.MeshBasicMaterial({ color: 0x400000 });
+      const led = new THREE.Mesh(ledG, ledM); led.position.y = 0.36; g.add(led);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: 0xff3020, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, opacity: 0 }));
+      glow.scale.set(1.1, 1.1, 1); glow.position.y = 0.38; glow.layers.set(1); g.add(glow);
+      g.position.set(0, -500, 0);
+      scene.add(g);
+      minePool.push({ g: g, ledM: ledM, glow: glow, busy: false });
+    }
+  })();
+  function spawnMine(owner, id, x, y, z, vx, vy) {
+    const slot = minePool.find(function (p) { return !p.busy; });
+    if (!slot) return null;
+    slot.busy = true;
+    const m = { slot: slot, owner: owner, id: id, x: x, y: y, z: z, vx: vx, vy: vy, vz: 1.2, t: 0, rest: false, spin: Math.random() * 6.28 };
+    mines.push(m);
+    return m;
+  }
+  function removeMine(m, boom) {
+    m.slot.busy = false; m.slot.g.position.y = -500;
+    mines.splice(mines.indexOf(m), 1);
+    if (boom) boomAt(m.x, m.y, m.z + 0.3, 'mine');
+  }
+  function dropMines() {                             // drei Minen nacheinander, alle MINE.gap Sekunden eine
+    mineItem.held = false; mineItem.queue = 3; mineItem.wait = 0;
+    flash('Minen!');
+    hud.ammoGot = true;
+  }
+  function dropOneMine() {
+    const c = Math.cos(car.psi), s = Math.sin(car.psi), nx = -s, ny = c, k = (Math.random() - 0.5) * 0.6;
+    const x = car.x - c * 2.5 + nx * k, y = car.y - s * 2.5 + ny * k;
+    const vx = car.vx * 0.3 - c * 2 + nx * k * 2, vy = car.vy * 0.3 - s * 2 + ny * k * 2;
+    const id = mineNext++;
+    const m = spawnMine(net.id || 0, id, x, y, car.z + 0.45, vx, vy);
+    if (m) netSend({ t: 'fx', k: 'mi', d: [id, r3(x), r3(y), r3(m.z), r3(vx), r3(vy)] });
+    DS.Audio.rock(0.6);
+  }
+  function remoteMine(d, owner) {
+    if (mines.some(function (m) { return m.owner === owner && m.id === d[0]; })) return;
+    spawnMine(owner, d[0], d[1], d[2], d[3], d[4], d[5]);
+  }
+  function mineHitMe(m, byOwn) {                    // mein Auto hat die Mine ausgelöst (oder steht im Feuer)
+    if (shield.on > 0) { shieldMat.uniforms.uHit.value = 1; boomAt(car.x, car.y, car.z + 0.8, 'shield'); flash('Schild hält!'); return; }
+    const by = net.remotes.get(m.owner);
+    myWreck(byOwn ? 'der eigenen Mine' : 'einer Mine von ' + (by ? by.name : 'jemandem'));
+  }
+  function netMineBoom(sender, d) {                 // jemand hat eine Mine ausgelöst
+    const owner = d[0], id = d[1], hit = d[2] > 0.5;
+    const m = mines.find(function (q) { return q.owner === owner && q.id === id; });
+    if (m) removeMine(m, true);
+    if (!hit) return;
+    const r = net.remotes.get(sender);
+    if (r && r.visible && !r.down && !r.bubble) {
+      carBoom(r.group.position.x, -r.group.position.z, r.group.position.y, r.color);
+      r.down = WRECK.t; r.downSince = performance.now();
+    }
+  }
+  function updateMines(dt) {
+    if (mineItem.queue > 0) {                        // die nächste Mine fällt
+      mineItem.wait -= dt;
+      if (mineItem.wait <= 0) {
+        if (wreck.t > 0 || car.loop) mineItem.queue = 0;
+        else { dropOneMine(); mineItem.queue--; mineItem.wait = MINE.gap; }
+        hud.ammoGot = true;
+      }
+    }
+    const myId = net.id || 0, t = performance.now() / 1000;
+    const canHit = !car.loop && !car.air && wreck.t <= 0 && wreck.shield <= 0;
+    const c = Math.cos(car.psi), s = Math.sin(car.psi);
+    for (let i = mines.length - 1; i >= 0; i--) {
+      const m = mines[i];
+      m.t += dt;
+      // fallen, rutschen, liegen
+      if (!m.rest) {
+        m.vz -= 9.81 * dt;
+        m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+        let gh = 0, gap = false;
+        if (track.hasHeight) { track.surface(m.x, m.y, surfM, m.z + 0.5); gh = surfM.h; gap = surfM.gap; }
+        if (!gap && m.z <= gh) {
+          m.z = gh; m.vz = 0;
+          const f = Math.exp(-dt * 5); m.vx *= f; m.vy *= f;
+          if (Math.hypot(m.vx, m.vy) < 0.15) m.rest = true;
+        }
+        if (m.z < -30) { removeMine(m, false); continue; }
+        m.spin += Math.hypot(m.vx, m.vy) * dt;
+      }
+      const own = m.owner === myId;
+      // mein Auto berührt die Mine (zwei Kreise wie beim Zusammenstoss)
+      if (canHit && m.t > (own ? MINE.armOwn : MINE.arm) && Math.abs(m.z - car.z) < 1.0) {
+        const d1 = Math.hypot(car.x + c * CAR_OFF - m.x, car.y + s * CAR_OFF - m.y);
+        const d2 = Math.hypot(car.x - c * CAR_OFF - m.x, car.y - s * CAR_OFF - m.y);
+        if (Math.min(d1, d2) < MINE.touch) {
+          netSend({ t: 'fx', k: 'mx', d: [m.owner, m.id, shield.on > 0 ? 0 : 1] });
+          removeMine(m, true);
+          mineHitMe(m, own);
+          continue;
+        }
+      }
+      if (m.t >= MINE.life) {                         // Zeit um: explodiert von selbst
+        removeMine(m, true);
+        if (canHit && Math.hypot(car.x - m.x, car.y - m.y) < MINE.blast && Math.abs(m.z - car.z) < 2) mineHitMe(m, own);
+        continue;
+      }
+      // Bild: liegt auf dem Boden, Licht blinkt immer schneller
+      const g = m.slot.g;
+      g.position.set(m.x, m.z, -m.y); g.rotation.y = m.spin;
+      const rate = 2 + 10 * Math.pow(m.t / MINE.life, 2), on = Math.sin(t * rate * 6.283) > 0;
+      m.slot.ledM.color.setHex(on ? 0xff2a1a : 0x400000);
+      m.slot.glow.material.opacity = on ? 0.9 : 0;
+    }
+  }
+  function clearMines(onlyOwn) {
+    const myId = net.id || 0;
+    mines.slice().forEach(function (m) { if (!onlyOwn || m.owner === myId) removeMine(m, false); });
   }
 
   function updateMissiles(dt) {
@@ -1953,16 +2332,17 @@
       const r = rings[k];
       if (r.t >= 1) { if (r.m.material.opacity) { r.m.material.opacity = 0; r.m.position.y = -500; } continue; }
       r.t = Math.min(1, r.t + dt / 0.55);
-      const sz = 1 + 30 * Math.sqrt(r.t);
+      const sz = 1 + (r.size || 30) * Math.sqrt(r.t);
       r.m.scale.set(sz, 1, sz); r.m.material.opacity = (1 - r.t) * 0.9;
     }
     if (boomFlash.t < 1) {
       boomFlash.t = Math.min(1, boomFlash.t + dt / 0.22);
-      const fs = 6 + 26 * boomFlash.t; boomFlash.m.scale.set(fs, fs, 1); boomFlash.m.material.opacity = (1 - boomFlash.t) * (1 - boomFlash.t);
+      const fs = (6 + 26 * boomFlash.t) * (boomFlash.k || 1); boomFlash.m.scale.set(fs, fs, 1); boomFlash.m.material.opacity = (1 - boomFlash.t) * (1 - boomFlash.t);
       if (boomFlash.t >= 1) boomFlash.m.position.y = -500;
     }
-    boomLight.intensity *= Math.exp(-dt * 7);
+    boomLight.intensity *= Math.exp(-dt * (boomLight.intensity > 1500 ? boomLightDecay : boomLightDecay * 0.45));   // Nachglühen
     if (boomLight.intensity < 1) boomLight.intensity = 0;
+    updateBooms(dt);
     for (let k = 0; k < boomFx.length; k++) boomFx[k].update(dt);
   }
 
@@ -2276,7 +2656,8 @@
   function resetCar() {
     placeCar(4);
     ammo = 0;                                       // Raketen gibt es erst auf den Platten
-    wreck.t = 0; wreck.shield = 0; shield.held = false; shield.on = 0; homing.held = false;
+    wreck.t = 0; wreck.shield = 0; shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0;
+    clearMines(true);
     missiles.filter(function (m) { return !m.remote; }).forEach(function (m) {   // eigene Raketen weg, auch die Lenkrakete
       m.slot.busy = false; m.slot.g.position.y = -500; m.slot.g.scale.setScalar(1); missiles.splice(missiles.indexOf(m), 1);
     });
@@ -2303,7 +2684,8 @@
     skid.clear(); smoke.clear(); sparks.clear(); splash.clear(); spray.clear(); foam.clear(); drops.clear(); mist.clear(); mudDrops.clear();
     mudClumps.clear(); mudMist.clear();
     missiles.slice().forEach(function (m) { m.slot.busy = false; m.slot.g.position.y = -500; }); missiles.length = 0;
-    ammo = 0; padSparks.clear(); shield.held = false; shield.on = 0; homing.held = false;
+    ammo = 0; padSparks.clear(); shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0;
+    clearMines(false);
     boomFx.forEach(function (f) { f.clear(); });
     for (let k = 0; k < SCORCH_MAX; k++) scorch.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0));
     scorch.instanceMatrix.needsUpdate = true;
@@ -2395,6 +2777,7 @@
     if (!fullSupported()) $('btnFull').style.display = 'none';     // iPhone-Safari kann kein Vollbild für Seiten
     const fullLabel = function () { $('btnFull').textContent = fullElement() ? 'Vollbild aus' : 'Vollbild'; };
     document.addEventListener('fullscreenchange', fullLabel); document.addEventListener('webkitfullscreenchange', fullLabel);
+    $('btnDemoBoom').addEventListener('click', function () { $('btnDemoBoom').blur(); demoBooms(); });
     $('btnClearMarks').addEventListener('click', function () { skid.clear(); smoke.clear(); sparks.clear(); });
 
     const zoom = $('zoom');
@@ -2564,11 +2947,11 @@
         : net.state === 'verbinde' ? 'verbinde …' : 'offline';
     }
     if (net.shown !== netText) { net.shown = netText; hud.net.textContent = netText; $('netOut').textContent = netText; }
-    const itemText = ammo > 0 ? ammo + (ammo === 1 ? ' Rakete' : ' Raketen') : homing.held ? 'Lenkrakete' : shield.held ? 'Schild' : shield.on > 0 ? 'Schild an ' + Math.ceil(shield.on) + ' s' : '–';
+    const itemText = ammo > 0 ? ammo + (ammo === 1 ? ' Rakete' : ' Raketen') : homing.held ? 'Lenkrakete' : mineItem.held ? '3 Minen' : mineItem.queue > 0 ? mineItem.queue + (mineItem.queue === 1 ? ' Mine' : ' Minen') : shield.held ? 'Schild' : shield.on > 0 ? 'Schild an ' + Math.ceil(shield.on) + ' s' : '–';
     if (hud.ammoShown !== itemText || hud.ammoGot) {
-      hud.ammo.textContent = itemText; hud.ammo.classList.toggle('has', ammo > 0 || shield.held || shield.on > 0 || homing.held);
-      $('tItem').textContent = ammo > 0 || shield.held || homing.held ? itemText : 'Power-Up';
-      $('tItem').classList.toggle('has', ammo > 0 || shield.held || homing.held);
+      hud.ammo.textContent = itemText; hud.ammo.classList.toggle('has', ammo > 0 || shield.held || shield.on > 0 || homing.held || mineItem.held);
+      $('tItem').textContent = ammo > 0 || shield.held || homing.held || mineItem.held ? itemText : 'Power-Up';
+      $('tItem').classList.toggle('has', ammo > 0 || shield.held || homing.held || mineItem.held);
       if (hud.ammoGot) { hud.ammo.classList.remove('got'); void hud.ammo.offsetWidth; hud.ammo.classList.add('got'); hud.ammoGot = false; }
       hud.ammoShown = itemText;
     }
@@ -3047,6 +3430,7 @@
     wetStep(fdt);
     rockStep(fdt);
     updateMissiles(fdt);
+    updateMines(fdt);
     updatePads(fdt);
     drops.update(fdt);
     mudDrops.update(fdt);
@@ -3447,6 +3831,8 @@
   function useItem() {                             // Leertaste oder □
     if (wreck.t > 0) return;
     if (homing.held) { if (fireCool <= 0 && !car.loop) fireHoming(); return; }
+    if (mineItem.held) { if (!car.loop) dropMines(); return; }
+    if (mineItem.queue > 0) return;                 // Minen fallen noch
     if (shield.held) {
       shield.held = false; shield.on = SHIELD.time;
       DS.Audio.shield(1); flash('Schild an!'); hud.ammoGot = true;
@@ -3514,6 +3900,8 @@
         if (m.k === 'm' && m.d.length >= 6) remoteMissile(m.d, m.i);
         else if (m.k === 'hit' && m.d.length >= 3) netHit(m.i, m.d);
         else if (m.k === 'h' && m.d.length >= 4) remoteHoming(m.d, m.i);
+        else if (m.k === 'mi' && m.d.length >= 6) remoteMine(m.d, m.i);
+        else if (m.k === 'mx' && m.d.length >= 3) netMineBoom(m.i, m.d);
         break;
     }
   }
@@ -3543,7 +3931,7 @@
       target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i, alive: true, onHit: null }, down: 0, downSince: 0, dead: false, shield: false,
       ix: 0, iy: 0, ox: 0, oy: 0, kvx: 0, kvy: 0 };
     r.target.onHit = function (mm) {                 // meine Rakete trifft: melden, Explosion am Auto, kurz ausblenden
-      if (r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; flash('Das Schild von ' + r.name + ' hält!'); return; }
+      if (r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; mm.blocked = true; flash('Das Schild von ' + r.name + ' hält!'); return; }
       netSend({ t: 'fx', k: 'hit', d: [r.id, r3(mm.x), r3(mm.y), r3(mm.z)] });
       carBoom(r.group.position.x, -r.group.position.z, r.group.position.y, r.color);
       r.down = WRECK.t; r.downSince = performance.now();
@@ -3618,8 +4006,10 @@
   const wreck = { t: 0, shield: 0 };
   const C_WRECK = [0.09, 0.09, 0.1];
   function carBoom(x, y, z, color) {
-    boomAt(x, y, z + 0.4);
-    boomAt(x + (Math.random() - 0.5) * 1.5, y + (Math.random() - 0.5) * 1.5, z + 1.3);
+    boomAt(x, y, z + 0.4, 'car');
+    later.push({ t: 0.3, f: function () { boomAt(x + (Math.random() - 0.5) * 1.2, y + (Math.random() - 0.5) * 1.2, z + 1.2, 'tank', { silent: true }); } });
+    addBurn(x, y, z, WRECK.t);
+    rollWheel(x, y, z);
     const R = Math.random, col = color === undefined ? null : [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255];
     for (let k = 0; k < 40; k++) {                   // Teile der Karosserie fliegen weg
       const a = R() * 6.283, sp = 5 + R() * 14;
@@ -3631,11 +4021,13 @@
     // die Rakete des Schützen, die hier noch fliegt, explodiert jetzt
     let best = null, bd = 40;
     missiles.forEach(function (m) { if (m.remote && m.owner === shooter) { const dd = Math.hypot(m.x - hx, m.y - hy); if (dd < bd) { bd = dd; best = m; } } });
+    const rv = net.remotes.get(victim);
+    if (best && ((victim === net.id && shield.on > 0) || (rv && rv.bubble))) best.blocked = true;
     if (best) explode(best, best.x, best.y, best.z);
     const by = net.remotes.get(shooter), byName = by ? by.name : 'jemandem';
     if (victim === net.id) { myWreck(byName); return; }
     const r = net.remotes.get(victim);
-    if (r && r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; return; }   // sein Schild hält
+    if (r && r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; if (best) best.blocked = true; return; }   // sein Schild hält
     if (r && r.visible && !r.down) {
       carBoom(r.group.position.x, -r.group.position.z, r.group.position.y, r.color);
       r.down = WRECK.t; r.downSince = performance.now();
@@ -3643,7 +4035,8 @@
   }
   function myWreck(byName) {
     if (shield.on > 0) {                             // mein Schild hält
-      shieldMat.uniforms.uHit.value = 1; wallHit = Math.max(wallHit, 8); camShake = Math.max(camShake, 0.3);
+      shieldMat.uniforms.uHit.value = 1; wallHit = Math.max(wallHit, 8);
+      boomAt(car.x, car.y, car.z + 0.8, 'shield');
       flash('Schild hält! (' + byName + ')');
       return;
     }
@@ -3652,7 +4045,8 @@
     carBoom(car.x, car.y, car.z, null);
     car.s = 0; car.vx = 0; car.vy = 0; car.r = 0; car.vz = 0;
     carView.group.visible = false;
-    wallHit = Math.max(wallHit, 20); camShake = Math.max(camShake, 0.9);
+    wallHit = Math.max(wallHit, 20);
+    startSlowmo();
     flash('Getroffen von ' + byName + '!');
   }
   function wreckStep(dt) {
@@ -3803,6 +4197,10 @@
   let precompile = 2;
   function precompileAll() {
     const f = scene.fog;
+    renderer.compile(post.scene, post.cam);          // Druckwelle im Bild
+    renderer.setRenderTarget(postTarget());          // und die Szene für den Zwischenpuffer
+    scene.fog = chaseFog; renderer.compile(scene, camera); scene.fog = null; renderer.compile(scene, camera);
+    renderer.setRenderTarget(null);
     scene.fog = chaseFog; renderer.compile(scene, camera);
     scene.fog = null; renderer.compile(scene, camera);
     scene.fog = f;
@@ -3813,18 +4211,15 @@
     const fdt = clamp((now - last) / 1000, 0, 0.05);
     last = now;
     if (DS.app.hold) wheelPositions();           // für Prüfungen: Fahrt angehalten, Bild und Kamera laufen weiter
-    else { readInput(now); simulate(fdt); }
+    else { readInput(now); simulate(slowmo.t > 0 ? fdt * 0.5 : fdt); }
+    if (slowmo.t > 0) slowmo.t -= fdt;
     updateSound(fdt);
     updateCarView(fdt);
     wreckStep(fdt);
     shieldStep(fdt);
     netStep(fdt);
     updateCamera(fdt);
-    if (camShake > 0.002) {                         // Explosion in der Nähe: Kamera wackelt kurz
-      camera.position.x += (Math.random() - 0.5) * camShake; camera.position.y += (Math.random() - 0.5) * camShake;
-      camera.position.z += (Math.random() - 0.5) * camShake;
-      camShake *= Math.exp(-fdt * 6);
-    } else camShake = 0;
+    applyShake(fdt);                                // Explosion in der Nähe: Kamera wackelt je nach Art
     updateHud(fdt);
     if (LIGHT_SHOW) updateLightShow(fdt);
     updateFog(fdt);
@@ -3832,7 +4227,7 @@
     const dropScale = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
     for (let k = 0; k < ALL_DROPS.length; k++) ALL_DROPS[k].mat.uniforms.uScale.value = dropScale;
     renderWater(fdt);
-    renderer.render(scene, camera);
+    renderMain(fdt);
     requestAnimationFrame(frame);
   }
 
@@ -3847,7 +4242,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, net: net, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, useItem: useItem, boomAt: boomAt, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

@@ -142,7 +142,8 @@
       // Schläge und Boost gehen am Kompressor vorbei, damit sie über dem Motor liegen; ein Begrenzer schützt am Schluss
       const fx = gain(0.8), limiter = ctx.createDynamicsCompressor();
       limiter.threshold.value = -4; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.001; limiter.release.value = 0.08;
-      chain(bus, comp, master, limiter, ctx.destination);
+      const muffleF = filter('lowpass', 20000, 0.7);               // für die Zeitlupe
+      chain(bus, comp, master, muffleF, limiter, ctx.destination);
       fx.connect(master);
 
       // ---- Motor
@@ -346,22 +347,85 @@
           chain(s, f, g, fx); s.start(t, Math.random() * 1.5); s.stop(t + 2.5);
         },
         /* Explosion, a = 0..1 (nah = 1): tiefer Knall, Donnergrollen, Knistern */
-        boom: function (a) {
-          const t = ctx.currentTime;
-          const o = ctx.createOscillator(), og = gain(0);
-          o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(24, t + 0.9);
-          og.gain.setValueAtTime(1.4 * a, t); og.gain.exponentialRampToValueAtTime(0.0008, t + 1.3);
-          chain(o, og, fx); o.start(t); o.stop(t + 1.35);
-          const burst = function (fl, dur, level, attack) {
-            const s = ctx.createBufferSource(); s.buffer = white; s.loop = true;
-            const g = gain(0);
-            g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(level, t + (attack || 0.006));
+        /* Explosion, a = 0..1 (nah = 1), type: rocket, homing, mine, car, shield. Jede Art klingt anders, alle mit
+         * kräftigem Tiefbass (Sinus, der nach unten fällt) und einem Anteil um 100 Hz, den auch Handy-Lautsprecher zeigen. */
+        boom: function (a, type) {
+          const t0 = ctx.currentTime;
+          const sub = function (f0, f1, dur, level, delay, attack) {          // Tiefbass-Schlag
+            const t = t0 + (delay || 0), o = ctx.createOscillator(), g = gain(0);
+            o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.8);
+            g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(level * a, t + (attack || 0.008));
             g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-            chain(s, fl, g, fx); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
+            chain(o, g, fx); o.start(t); o.stop(t + dur + 0.05);
           };
-          burst(filter('lowpass', 520, 0.7), 1.6, 3.2 * a);              // Druckwelle und Grollen
-          burst(filter('bandpass', 1800, 0.7), 0.35, 1.6 * a);           // Knall
-          burst(filter('highpass', 3500, 0.7), 0.9, 0.45 * a, 0.05);     // Knistern, Splitter
+          const burst = function (fl, dur, level, attack, delay) {          // gefiltertes Rauschen
+            const t = t0 + (delay || 0), s = ctx.createBufferSource(); s.buffer = white; s.loop = true;
+            const g = gain(0);
+            g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(level * a, t + (attack || 0.006));
+            g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+            chain(s, fl, g, fx); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
+          };
+          const ping = function (f, dur, level, delay) {                    // metallischer Klang
+            const t = t0 + (delay || 0), o = ctx.createOscillator(), g = gain(0);
+            o.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(level * a, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+            chain(o, g, fx); o.start(t); o.stop(t + dur + 0.05);
+          };
+          switch (type) {
+            case 'homing':                                                   // gross: tiefer Wumms, langer Donner, schwillt nach
+              sub(62, 22, 1.8, 2.4);
+              sub(48, 20, 2.6, 1.5, 0.35, 0.3);
+              sub(115, 60, 0.6, 0.9);
+              burst(filter('lowpass', 420, 0.7), 3.2, 2.6, 0.01);
+              burst(filter('lowpass', 170, 0.7), 3.6, 2.4, 0.35, 0.2);
+              burst(filter('bandpass', 1500, 0.7), 0.35, 1.4);
+              burst(filter('highpass', 3200, 0.7), 1.4, 0.35, 0.08, 0.1);
+              break;
+            case 'mine':                                                     // dumpf wie unter der Erde, dann prasselnde Brocken
+              sub(56, 24, 0.9, 2.4);
+              sub(105, 55, 0.4, 1.0);
+              burst(filter('lowpass', 280, 0.8), 0.9, 3.0, 0.004);
+              burst(filter('bandpass', 650, 0.8), 0.25, 0.8);
+              for (let k = 0; k < 16; k++) burst(filter('bandpass', 1800 + Math.random() * 2500, 1.2), 0.035, 0.25 + Math.random() * 0.3,
+                0.002, 0.3 + Math.random() * 1.3);
+              break;
+            case 'car':                                                      // zwei Schläge: Knall, dann der Tank, danach Knistern
+              sub(68, 24, 1.0, 2.2);
+              burst(filter('bandpass', 1800, 0.7), 0.3, 1.6);
+              burst(filter('lowpass', 520, 0.7), 1.2, 2.2);
+              sub(54, 20, 1.6, 2.6, 0.3);
+              sub(110, 55, 0.5, 1.0, 0.3);
+              burst(filter('lowpass', 380, 0.7), 2.4, 2.8, 0.01, 0.3);
+              burst(filter('bandpass', 1400, 0.7), 0.3, 1.2, 0.004, 0.3);
+              burst(filter('highpass', 3500, 0.7), 1.8, 0.4, 0.15, 0.45);
+              break;
+            case 'shield':                                                   // Energie: tiefes elektrisches Wumm, helles Klirren
+              sub(72, 30, 0.7, 1.8);
+              (function () {
+                const t = t0, o = ctx.createOscillator(), g = gain(0);
+                o.type = 'square'; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.4);
+                g.gain.setValueAtTime(0.35 * a, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.45);
+                chain(o, filter('lowpass', 1400, 0.9), g, fx); o.start(t); o.stop(t + 0.5);
+              })();
+              ping(2400, 0.9, 0.22); ping(3610, 0.7, 0.16); ping(5230, 0.5, 0.1);
+              burst(filter('bandpass', 4200, 6), 0.35, 0.9, 0.002);
+              break;
+            default:                                                         // Rakete: trocken und hart, kurzer Bass-Schlag
+              sub(82, 30, 0.5, 2.0);
+              sub(120, 65, 0.25, 0.9);
+              burst(filter('bandpass', 2300, 0.8), 0.22, 2.2, 0.002);
+              burst(filter('lowpass', 760, 0.7), 0.75, 1.8);
+              burst(filter('highpass', 3800, 0.7), 0.5, 0.35, 0.02);
+          }
+        },
+        /* Zeitlupe: alles klingt kurz dumpf (Tiefpass vor dem Begrenzer) */
+        muffle: function (dur) {
+          const t = ctx.currentTime;
+          muffleF.frequency.cancelScheduledValues(t);
+          muffleF.frequency.setValueAtTime(muffleF.frequency.value, t);
+          muffleF.frequency.exponentialRampToValueAtTime(320, t + 0.08);
+          muffleF.frequency.setValueAtTime(320, t + dur);
+          muffleF.frequency.exponentialRampToValueAtTime(20000, t + dur + 0.35);
         },
         /* Boost zündet */
         whoosh: function () {
@@ -469,13 +533,14 @@
     pickup: function () { if (graph && ctx.state === 'running') graph.pickup(); },
     shield: function (on) { if (graph && ctx.state === 'running') graph.shield(on); },
     empty: function () { if (graph && ctx.state === 'running') graph.empty(); },
-    boom: function (a) {
+    boom: function (a, type) {
       if (!graph || ctx.state !== 'running') return;
       const now = ctx.currentTime;
       if (now - lastBoom < 0.06) return;
       lastBoom = now;
-      graph.boom(clamp(a, 0.05, 1));
+      graph.boom(clamp(a, 0.05, 1), type || 'rocket');
     },
+    muffle: function (dur) { if (graph && ctx.state === 'running') graph.muffle(dur); },
     rock: function (strength) {
       if (!graph || ctx.state !== 'running') return;
       const now = ctx.currentTime;

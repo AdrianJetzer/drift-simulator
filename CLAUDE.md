@@ -142,6 +142,11 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
   (Querbeschleunigung mindestens `driftG / 2`). Nach dem Drift klingt der Grundwinkel `off` nur noch ab, und steht
   die Karosserie beim Ende noch nicht so quer wie `off`, gilt der echte Winkel. Ohne das sprang die Fahrtrichtung
   bei leichtem Gegenlenken 23–29° zur falschen Seite.
+- Seitenwechsel im Drift (Gegenlenken, Wunsch: «wenn ich am driften bin, und lenke auf die andere seite, dann geht das zu
+  ruckartig»): Beim Wechsel der Drift-Seite schwenken Grundwinkel `off` und Karosserie in `driftSwitch` Sekunden
+  (Regler «Seitenwechsel im Drift», Standard 0.8 s) auf die neue Seite, weich an- und auslaufend (`swT`, `swLim`).
+  Vorher riss eine feste Rate die Karosserie herum. Gemessen in Node, 120 km/h, voll Gegenlenken: höchste Drehrate der
+  Karosserie 188 °/s vorher, 127 °/s nachher (0.4 s: 141, 1.2 s: 112), halb Gegenlenken 153 → 96 °/s.
 - Gas weg bremst von selbst wie ein Elektroauto (`regen`).
 - Boost in drei Stufen durch langes Driften. Im Standard ist `boost` 0 und damit aus.
 
@@ -373,12 +378,42 @@ mal links, mal rechts. Aber immer gleich.»
   farbiger Schein am Boden und eine 5 m hohe Lichtsäule (beide additiv, Ebene 1). Die Farbe läuft durch, kurze helle Pulse.
   Auf der Minikarte als farbige Punkte, erloschen grau.
 - `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt zufällig (je ein Drittel) 3 Raketen,
-  ein Schild oder eine Lenkrakete (Wunsch: «Fährt man über das Power-Up … kommt zufällig: Raketen, Oder Shield … Man kann eins tragen, solange
+  ein Schild, eine Lenkrakete oder 3 Minen (je ein Viertel) (Wunsch: «Fährt man über das Power-Up … kommt zufällig: Raketen, Oder Shield … Man kann eins tragen, solange
   man es trägt, kann man keine neue Power-Ups einsammeln … Max 3»). Mit Raketen im Vorrat oder einem getragenen Schild
   bleibt die Platte liegen («Erst alle Raketen abfeuern» bzw. «Erst das Schild einschalten»). Die Platte erlischt für
   1 s, danach leuchtet sie kurz auf. Dazu Funken (`padSparks`), Meldung, Ton (`DS.Audio.pickup`), kurze Vibration.
   Anzeige «Power-Up» im HUD (`hudAmmo`): «3 Raketen», «Schild», «Schild an 6 s» oder «–». Auf der Platte steht ein
   Fragezeichen (früher drei Pfeile), oben zeigt in Fahrtrichtung.
+
+## Explosionen (`js/main.js`, `js/audio.js`)
+
+Auf Wunsch: «die Explosionen müssen bei allen Waffen anders sein. Und etwas schöner mit mehr bass», dann aus zehn
+Vorschlägen von Claude «baue alle 10 und spiele sie mir ab».
+
+- `boomAt(x, y, z, type, opt)` mit `BOOM[type]` (Licht, Farbe, Ring, Blitz, Kamera, Vibration, Schub, Druckwelle):
+  - `rocket`: kurz, hart, nach vorn gerichtet (Feuer und viele Funken in Flugrichtung `opt.dir`, wenig Rauch).
+  - `homing`: grosser runder Feuerball, steigt auf zur kleinen Pilzwolke (Stiel und Hut aus Rauch), langes Nachglühen.
+  - `mine`: Dreck- und Erdfontäne nach oben (`mudClumps`, `mudMist`), wenig Feuer, grosser Krater.
+  - `car` (in `carBoom`): erster Knall, 0.3 s später der Tank (`tank`, grösserer Feuerball), das Wrack brennt bis zum
+    Neustart (`addBurn`), ein Rad rollt davon (`rollWheel`).
+  - `shield`: blauer Energieblitz, blaue Funken prallen ab (`blueSparks`, `blueGlow`), blauer Ring und blaues Licht,
+    kein Feuer und kein Brandfleck. Bei jeder Abwehr durch ein Schild (eigenes oder fremdes, `m.blocked`).
+- Ton (`graph.boom(a, type)`): je Art eigene Mischung aus Tiefbass-Sinus (fällt z. B. von 62 auf 22 Hz), Anteil um
+  100 Hz für Handy-Lautsprecher, gefiltertem Rauschen und Knall. Rakete trocken, Lenkrakete langer Donner, der nachschwillt,
+  Mine dumpf mit prasselnden Brocken, Auto zwei Schläge und Knistern, Schild elektrisch mit Klirren.
+  Gemessen (offline, ohne Motor): Anteil unter 120 Hz 68 % (Rakete) bis 83 % (Lenkrakete, Mine), Dauer 0.4 bis 2.1 s.
+- Druckwelle im Bild (`addWave`, `renderMain`): Solange eine Welle läuft, wird die Szene in einen Zwischenpuffer gezeichnet
+  (`postTarget`, sRGB, damit keine Shader neu übersetzt werden müssen) und mit einem Shader ringförmig verzerrt.
+  Nahe Explosionen schubsen das eigene Auto (Tempo und Federung).
+- Licht: `boomLight` je Art in Farbe und Stärke, Reichweite 150 m, langsames Nachglühen.
+- Kamera wackelt je Art (`addShake(a, f, dec, up)`, `applyShake`): Rakete kurz und schnell, Lenkrakete lang und tief,
+  Mine nach oben. Controller-Vibration über `wallHit`, auf Handys `navigator.vibrate` (nur Android).
+- Zeitlupe beim eigenen Tod (`startSlowmo`): 0.6 s halbe Geschwindigkeit, der Ton dumpf (`DS.Audio.muffle`, Tiefpass vor
+  dem Begrenzer).
+- Vorführung: Knopf «Explosionen vorführen» im Panel unter «Ansicht» (`demoBooms`), alle 3.2 s eine Art 28 m vor dem Auto,
+  am Schluss explodiert das eigene Auto (Zeitlupe).
+- Gemessen: eine Explosion kostet rund 1 ms (Simulation) und 2 ms (Bild). Direkt nach dem Laden hängt das erste Bild
+  bis rund 1 s, das kommt vom Start (Modell, Shader), nicht von den Explosionen.
 
 ## Lenkrakete (`js/main.js`)
 
@@ -399,6 +434,26 @@ die Strecke ab (schneller als die Autos, logisch). Und wenn man alleine fährt, 
 - Gemessen allein, Auto steht: Treffer von hinten nach 16.4 s (eine Runde Rundkurs), mit Warnung vorher.
 - Achtung beim Prüfen: Der Vorschau-Tab ist mit dem lokalen Online-Dienst verbunden. Fährt der Benutzer gleichzeitig
   lokal, treffen Test-Raketen sein Auto (ist passiert). Vorher trennen: `net.url = null`, `net.ws.close()`.
+
+## Minen (`js/main.js`)
+
+Auf Wunsch: «Mienen! Es fallen drei Stück hinten raus und bleiben am Boden. Bei Kontakt mit Auto explodieren sie, oder
+nach 5 Sekunden.»
+
+- Viertes Power-Up (je ein Viertel: 3 Raketen, Schild, Lenkrakete, Minen). Leertaste oder □ wirft die drei nacheinander
+  hinten ab, alle 0.5 s eine (`dropMines`, `mineItem.queue`, Wunsch: «nicht gleichzeitig …, sondern nacheinander mit etwas
+  Abstand von ca. 0.5s»). Sie rutschen aus und liegen still, ein rotes Licht blinkt immer schneller.
+- Modell: dunkle Scheibe mit Kuppel, gelbem Ring und sechs Zündern, rotes Licht mit Schein (Ebene 1). Vorrat von 15
+  (`minePool`), vorab gebaut und unter dem Boden geparkt.
+- `updateMines()` je Bild in `simulate()`: Berührt das eigene Auto eine Mine (zwei Kreise wie beim Zusammenstoss, unter
+  1.45 m), explodiert sie und das Auto auch (`myWreck`), ein Schild schützt. Eigene Minen lösen erst nach 1 s aus,
+  fremde nach 0.3 s. Nach 5 s explodiert jede Mine von selbst, wer näher als 3.5 m steht, explodiert mit.
+- Online: Abwurf als `fx` «mi» (je Mine eine Meldung: Nummer, Lage, Tempo). Jedes Spiel entscheidet selbst, ob das
+  eigene Auto eine Mine berührt, und meldet `fx` «mx» (Besitzer, Nummer, getroffen). Die anderen lassen die Mine
+  explodieren und zeigen die Explosion am Auto. Die Zeit-Explosion rechnet jedes Spiel selbst.
+- Zurück zum Start räumt die eigenen Minen weg, ein Streckenwechsel alle.
+- Geprüft lokal (allein): Abwurf bei 80 km/h ohne Selbsttreffer, nach 5 s explodiert, rückwärts hineinfahren löst aus
+  («Getroffen von der eigenen Mine!»). Gegen einen zweiten Fahrer nicht geprüft.
 
 ## Schild (`js/main.js`, `js/audio.js`)
 
@@ -601,9 +656,9 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=70 ist auf dem Server (23.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=75 ist auf dem Server (23.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
-  Lenkrakete), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf.
+  Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
@@ -613,6 +668,8 @@ muss die Versionsnummer erhöhen und migrieren.
 - Online-Modus: lokal mit zwei Tabs und auf dem Server mit einem Testfahrer geprüft, noch nie mit zwei echten Fahrern.
   Treffer mit Explosion und Neustart sowie Zusammenstösse sind lokal und auf dem Server mit einem Testfahrer geprüft.
 - Raketen-Platten: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
+- Minen: lokal und auf dem Server allein geprüft, gegen einen zweiten Fahrer nicht.
+- Explosionen: vom Benutzer lokal angehört («ja passt alles»), auf dem Server.
 - Lenkrakete: lokal allein geprüft (trifft nach einer Runde sich selbst). Gegen einen zweiten Fahrer nur gegen den
   Benutzer selbst (versehentlich, lokal), nicht gezielt mit Testfahrer gemessen. Auf dem Server allein geprüft.
 - Schild: lokal und auf dem Server geprüft, das Glühen im Standbild. Ton nicht gehört. Dauer 8 s und «hält beliebig

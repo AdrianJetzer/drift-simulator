@@ -23,7 +23,7 @@
   function createCar() {
     return {
       theta: 0, s: 0, omega: 0, steerS: 0, dk: 0, off: 0,
-      drift: false, driftHeld: false, driftDir: 1, exitT: 0,
+      drift: false, driftHeld: false, driftDir: 1, exitT: 0, swT: 0,
       charge: 0, level: 0, boostT: 0, boostMax: 1, boostLevel: 0, hopT: 0
     };
   }
@@ -63,6 +63,7 @@
       driftDirect: p.driftDirect / 100,
       driftDrag: p.driftDrag / 100,
       driftFade: Math.max(0.05, p.driftFade),
+      driftSwitch: Math.max(0.05, p.driftSwitch === undefined ? 0.8 : p.driftSwitch),
       boost: p.boost / 100,
       boostCharge: p.boostCharge,
       steerMax: 35 * RAD
@@ -116,11 +117,23 @@
       else {
         // Seite nur wechseln, wenn auf der neuen Seite auch weitergedriftet wird. Leichtes Gegenlenken
         // beim Herauskommen stellt das Auto gerade und beginnt keinen Drift zur anderen Seite.
-        if (Math.abs(st) > 0.2 && latCmd >= 0.5 * P.driftG) c.driftDir = st < 0 ? 1 : -1;
+        if (Math.abs(st) > 0.2 && latCmd >= 0.5 * P.driftG) {
+          const nd = st < 0 ? 1 : -1;
+          if (nd !== c.driftDir) c.swT = P.driftSwitch;   // Seitenwechsel beginnt
+          c.driftDir = nd;
+        }
         c.exitT = latCmd < 0.5 * P.driftG ? c.exitT + dt : 0;
         if (c.exitT > 0.25 || s < P.minDrift * 0.6) endDrift(c, P);
       }
     }
+    if (c.swT > 0) c.swT = c.drift ? Math.max(0, c.swT - dt) : 0;
+    // Seitenwechsel im Drift: Grundwinkel und Karosserie schwenken in P.driftSwitch Sekunden auf die neue Seite,
+    // weich an- und auslaufend. Vorher riss eine feste Rate die Karosserie mit bis 190 °/s herum («zu ruckartig»).
+    const swU = c.swT > 0 ? 1 - c.swT / P.driftSwitch : 1;
+    const swTarget = c.swT > 0 ? 2 * P.driftAngle / P.driftSwitch * (1.4 * Math.sin(Math.PI * swU) + 0.3 * swU) : 12;
+    // nach dem Wechsel wächst die Grenze nur langsam wieder, sonst gäbe es am Ende einen neuen Ruck
+    c.swLim = Math.min(swTarget, (c.swLim === undefined ? 12 : c.swLim) + 3 * dt);
+    const swLim = c.swLim;
     if (c.drift) c.dk += (1 - c.dk) * Math.min(1, 10 * dt);
     else c.dk = Math.max(0, c.dk - dt / P.driftFade);
     const dk = c.dk;
@@ -144,7 +157,8 @@
     // Nach dem Drift klingt er nur noch ab: er wächst nicht mehr und wechselt die Seite nicht.
     const offT = c.drift ? c.driftDir * P.driftAngle * dk
       : Math.sign(c.off) * Math.min(Math.abs(c.off), P.driftAngle * dk);
-    c.off += clamp(offT - c.off, -2.5 * dt, 2.5 * dt);
+    const offRate = Math.min(2.5, swLim);
+    c.off += clamp(offT - c.off, -offRate * dt, offRate * dt);
     // Direktheit: ein Teil der Drehung geht im Drift sofort in die Fahrtrichtung, der Bogen folgt dem Stick ohne Verzug
     c.theta += omega * dt * P.driftDirect * dk;
     const err = wrap(c.psi - c.off - c.theta);
@@ -152,7 +166,7 @@
     if (c.drift && err * c.driftDir < 0) {
       // beim Anstellen nicht nach aussen wegdrehen: stattdessen stellt sich die Karosserie quer
       chase = 0;
-      c.psi -= err * Math.min(1, 6 * dt);
+      c.psi -= clamp(err * Math.min(1, 6 * dt), -swLim * dt, swLim * dt);
     }
     c.theta += chase;
     beta = wrap(c.psi - c.theta);
