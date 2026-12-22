@@ -42,7 +42,11 @@ Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io
   `/srv/drift-simulator/site` (per SSH als `root@2.29.223.205`) und startet den Container, falls nötig.
   Nur auf Wunsch des Benutzers ausführen, der Stand ist danach sofort öffentlich.
 - Auf dem Server liefert ein eigener kleiner Caddy-Container die Dateien aus (`deploy/server/compose.yaml`,
-  `deploy/server/Caddyfile`), mit `Cache-Control: no-cache`, damit ein neuer Stand sofort gilt.
+  `deploy/server/Caddyfile`), mit `Cache-Control: no-cache`, damit ein neuer Stand sofort gilt. Unter `/ws` leitet er
+  an den Online-Dienst weiter (Container `relay`, `node:22-alpine`, nur im internen Netz `intern`).
+- `deploy.sh` kopiert auch `deploy/server/relay/relay.js` und startet `relay` bzw. `web` nur neu, wenn sich deren Datei
+  geändert hat (ein Neustart des Dienstes trennt alle Fahrer kurz, sie verbinden sich von selbst wieder).
+  Vor einem Neustart von `web` prüft es die Caddy-Konfiguration.
 - TLS und die Adresse macht der vordere Caddy des Servers: Eintrag am Ende von `/opt/specrun/caddy/Caddyfile`,
   Sicherung des Stands davor in `Caddyfile.vor-drift`. Diese Datei gehört auch anderen Projekten:
   nur in die bestehende Datei schreiben (gleiche Inode), vorher `caddy validate`, dann `caddy reload`.
@@ -61,7 +65,8 @@ Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io
 | `js/glb.js` | Kleiner eigener Lader für `.glb` aus Blender (`DS.loadGLB`) |
 | `js/cars.js` | Das Auto `DS.Cars`: lädt `models/rally.glb`, Ersatzblock, falls das nicht geht |
 | `blender/rally.py` | Baut das Blender-Auto per Skript, schreibt `models/rally.glb` und `blender/rally.blend` |
-| `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Hauptschleife |
+| `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Online, Hauptschleife |
+| `deploy/server/relay/relay.js` | Online-Dienst (Node ohne Pakete), läuft auf dem Server als Container `relay` |
 | `serve.ps1` | Kleiner statischer Webserver in PowerShell |
 
 ## Koordinaten
@@ -287,6 +292,35 @@ Autos abzuknallen. Die Rakete explodiert beim Kontakt mit anderen Objekten, z.B.
   Rauchspur und Flamme beim Flug. Alle Effekte auf Ebene 1 (nicht in der Wasserspiegelung), die Rakete selbst schon.
 - Gemessen: sechs Raketen schnell hintereinander, 0.6 ms je Bild im Median, höchstens 5.8 ms.
 
+## Online-Modus (`js/main.js`, `deploy/server/relay/relay.js`)
+
+Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen und fahren in der gleichen Strecke».
+
+- Online-Dienst `relay.js`: Node ohne Pakete, eigener kleiner WebSocket-Code (nur Textmeldungen, maskiert, höchstens
+  700 Bytes). Rechnet nichts, reicht nur weiter: Lage (`s`, rund 20-mal pro Sekunde) und Ereignisse (`fx`, etwa eine
+  abgefeuerte Rakete) an alle auf derselben Strecke. Dazu `hi` (Name, Strecke), `tr` (Strecke wechseln), `nm` (Name),
+  zurück `me`, `roster`, `join`, `bye`. Höchstens 16 je Strecke und 64 insgesamt, 40 Meldungen je Sekunde, nimmt nur
+  Verbindungen von den Seiten in `ORIGINS` an (Server: die sslip-Adresse; lokal: localhost:8377). Lebenszeichen alle 15 s.
+  Farben: zwölf, jede Verbindung bekommt eine freie.
+- Lokal: `node deploy/server/relay/relay.js` (Port 8378). Das Spiel sucht den Dienst unter localhost auf Port 8378,
+  sonst unter `/ws` derselben Adresse. Ohne Dienst steht im HUD «offline», es versucht es mit wachsendem Abstand
+  (bis 30 s) wieder. Unter `file://` gibt es keinen Online-Modus.
+- Im Spiel (Abschnitt «Online» in `main.js`): `netStep()` je Bild nach `updateCarView()` sendet Uhrzeit, Lage und
+  Drehung von `carView.group` (Quaternion, gilt auch im Looping), Federung der Karosserie, Lenkwinkel, Tempo und
+  Bremslicht. Die anderen Autos (`net.remotes`) sind dasselbe Blender-Modell, der Lack (Material «Lack») in ihrer Farbe,
+  Namensschild darüber (Ebene 1), Punkt auf der Minikarte. Eingeblendet mit 110 ms Verzug zwischen zwei Meldungen,
+  nach Uhr des Senders (kleinster Abstand der Uhren). Nach 3 s ohne Meldung ausgeblendet.
+- Geister: keine Kollision zwischen Autos. Raketen gehen als `fx` mit und fliegen bei allen (`remoteMissile`, ohne
+  Vorrat, höchstens 8 gleichzeitig, eigene höchstens 4). Sie explodieren an fremden Autos (`missileTargets`, nicht am
+  Auto des Schützen) und an meinem eigenen, schaden aber nicht (noch nicht verlangt).
+- Panel «Online»: Name (`ui.name`, gespeichert, sonst «Fahrer NN»). HUD-Zeile «Online»: allein, n Fahrer, offline.
+  Streckenwechsel meldet sich beim Dienst um, dort sieht man nur die Fahrer derselben Strecke.
+- Gemessen: lokal mit 0–45 ms zufälligem Verzug je Meldung fährt ein fremdes Auto gleichmässig (30 m/s, ±2 %).
+  Auf dem Server über wss: grösster Tempo-Sprung zwischen zwei Bildern 1.5 m/s. Mit zwei echten Fahrern über
+  verschiedene Netze nicht geprüft.
+- Prüfen: `DS.app.net` (Zustand, `remotes`), ein zweiter Tab oder ein eigener `WebSocket` in der Konsole, der `hi` und
+  `s`-Meldungen schickt. Hintergrund-Tabs senden kaum (der Browser bremst sie), darum Testfahrer im vorderen Tab.
+
 ## Raketen-Platten (`js/main.js`)
 
 Auf Wunsch: «Die Raketen hat man nicht von Anfang an. Man muss sie erspielen … ca. 10 farbig blinkende platten am boden.
@@ -472,13 +506,15 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=56 ist auf dem Server (21.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
-  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker, Raketen-Platten. Danach Geändertes ist nur lokal.
+- Stand v=57 ist auf dem Server (22.12.2026): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+  Scheinwerfer, Pfützen, Lichtshow, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker, Raketen-Platten, Online-Modus. Danach Geändertes ist nur lokal.
 
 - Das Blender-Auto ist vom Benutzer angesehen und nachgebessert (Heck, Endrohre).
 - Sumpf: vom Benutzer gefahren («sehr gut»), danach zum Rally-Abschnitt umgebaut, das ist noch nicht gefahren.
   Testfahrer mit vorsichtigem Tempo: Runde 78 s, kein Leitplankenkontakt.
 - Furt, Abendsonne, Scheinwerfer: vom Benutzer gesehen, Spritzwasser danach zweimal verstärkt.
+- Online-Modus: lokal mit zwei Tabs und auf dem Server mit einem Testfahrer geprüft, noch nie mit zwei echten Fahrern.
+  Raketen treffen andere Autos nur sichtbar, ohne Wirkung. Autos fahren durcheinander hindurch.
 - Raketen-Platten: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.
 - Ziel-Kicker auf dem Rundkurs: gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
 - Raketenwerfer: im Standbild und mit Messung geprüft, vom Benutzer noch nicht gefahren, Ton nicht gehört.

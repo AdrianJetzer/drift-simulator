@@ -1,4 +1,4 @@
-# Drift-Simulator: liefert nur die statischen Dateien aus. TLS macht der vordere Caddy des Servers.
+# Drift-Simulator: liefert die statischen Dateien aus und leitet /ws an den Online-Dienst. TLS macht der vordere Caddy.
 {
 	admin off
 	auto_https off
@@ -6,8 +6,14 @@
 }
 
 :80 {
-	root * /srv
-	# Immer nachfragen, ob sich eine Datei geändert hat: nach einem Deploy gilt sofort der neue Stand.
-	header Cache-Control "no-cache"
-	file_server
+	# Online-Modus: WebSocket zum Online-Dienst
+	handle /ws {
+		reverse_proxy relay:8378
+	}
+	handle {
+		root * /srv
+		# Immer nachfragen, ob sich eine Datei geändert hat: nach einem Deploy gilt sofort der neue Stand.
+		header Cache-Control "no-cache"
+		file_server
+	}
 }

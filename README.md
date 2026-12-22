@@ -45,6 +45,7 @@ sobald eine Taste daran gedrückt wird.
 - **Rally-Auto** aus Blender, detailliert (Skript `blender/rally.py`, Modell `models/rally.glb`).
 - **Start**: Jedes Spiel beginnt auf dem Rundkurs in der Sicht von hinten.
 - **Ziel-Kicker** auf dem Rundkurs: Sprung über die Ziellinie mitten durch die Laser der Lichtshow.
+- **Online-Modus**: Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit (Geister, Name im Panel). Online-Dienst: `deploy/server/relay/relay.js`, lokal mit `node deploy/server/relay/relay.js`.
 - **Raketenwerfer**: Leertaste oder □ feuert eine Cruise-Missile, die an der Leitplanke explodiert. Raketen gibt es auf rund zehn farbig blinkenden Platten je Strecke, jede gibt 3 (höchstens 9).
 - **Lichtshow** an Start und Ziel: je Seite sechs Scanner mit Lichtkegeln und Lasern, Farben und Muster wechseln.
 - **Federung**: Die Karosserie federt auf Rampen ein und wippt nach der Landung nach.

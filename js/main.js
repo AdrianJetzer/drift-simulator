@@ -55,8 +55,12 @@
     marks: saved.marks !== false,
     puddles: saved.puddles !== false,
     panelHidden: !!saved.panelHidden,
+    name: cleanName(saved.name) || ('Fahrer ' + (10 + Math.floor(Math.random() * 90))),   // Name im Online-Modus
     track: 0                                       // und auf dem Rundkurs; gewechselt wird im Spiel
   };
+  function cleanName(s) {
+    return typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16) : '';
+  }
   let params = paramsBy[ui.mode];
   function derive() { return ui.mode === 'sim' ? DS.derive(paramsBy.sim) : DS.Arcade.derive(paramsBy.arcade); }
   let P = derive();
@@ -67,7 +71,7 @@
         arcade: { params: paramsBy.arcade, preset: presetBy.arcade },
         sim: { params: paramsBy.sim, preset: presetBy.sim },
         track: ui.track, cam: ui.cam, zoom: ui.zoom, sound: ui.sound, volume: ui.volume, rumble: ui.rumble, marks: ui.marks, panelHidden: ui.panelHidden,
-        puddles: ui.puddles
+        puddles: ui.puddles, name: ui.name
       }));
     } catch (e) { /* Speicher nicht verfügbar */ }
   }
@@ -1522,7 +1526,7 @@
     padSparks.update(dt);
   }
 
-  const MSL = { MAX: 4, speed: 115, accel: 75, eject: 0.28, life: 6, alt: 0.55, cool: 0.55 };
+  const MSL = { MAX: 8, OWN: 4, speed: 115, accel: 75, eject: 0.28, life: 6, alt: 0.55, cool: 0.55 };
   const missiles = [], missilePool = [];
   const missileTargets = [];                       // { x, y, z, r, onHit(m) }: für andere Autos, später
   let fireCool = 0, wantFire = false, camShake = 0;
@@ -1601,7 +1605,7 @@
     if (fireCool > 0 || car.loop || car.fell) return false;
     if (ammo <= 0) { noAmmo(); fireCool = 0.25; return false; }
     const slot = missilePool.find(function (p) { return !p.busy; });
-    if (!slot) return false;
+    if (!slot || missiles.filter(function (q) { return !q.remote; }).length >= MSL.OWN) return false;
     ammo--;
     const c = Math.cos(car.psi), s = Math.sin(car.psi), vf = Math.max(0, car.vx * c + car.vy * s);
     const m = { slot: slot, x: car.x + c * 2.35, y: car.y + s * 2.35, z: car.z + 0.78, dir: car.psi, v: vf + 9, vz: 2.4, t: 0, lit: false, acc: 0 };
@@ -1616,7 +1620,18 @@
     wallHit = Math.max(wallHit, 3);
     camShake = Math.max(camShake, 0.06);
     DS.Audio.launch(1);
+    netSend({ t: 'fx', k: 'm', d: [r3(m.x), r3(m.y), r3(m.z), r3(m.dir), r3(m.v), r3(m.vz)] });
     return true;
+  }
+  // Rakete eines anderen Fahrers: fliegt hier genauso, ohne Vorrat und Rückstoss
+  function remoteMissile(d, owner) {
+    const slot = missilePool.find(function (p) { return !p.busy; });
+    if (!slot) return;
+    const m = { slot: slot, x: d[0], y: d[1], z: d[2], dir: d[3], v: d[4], vz: d[5], t: 0, lit: false, acc: 0, remote: true, owner: owner };
+    slot.busy = true;
+    missiles.push(m);
+    const dist = Math.hypot(m.x - car.x, m.y - car.y);
+    if (dist < 200) DS.Audio.launch(clamp(1 - dist / 200, 0.1, 1) * 0.8);
   }
 
   function explode(m, hx, hy, hz) {
@@ -1689,8 +1704,12 @@
         if (nearM.dist > hw - 0.12 && m.z - gh < 0.85) { exploded = true; break; }            // Leitplanke
         if (nearM.dist > hw + 4) { exploded = true; break; }                                  // weit neben der Strecke
         if (!gap && m.z < gh + 0.06) { exploded = true; break; }                              // Boden, Rampe
+        if (m.remote && !car.loop && Math.hypot(car.x - m.x, car.y - m.y, car.z + 0.6 - m.z) < 1.9) {   // trifft mich
+          exploded = true; wallHit = Math.max(wallHit, 14); break;
+        }
         for (let q = 0; q < missileTargets.length; q++) {
           const tg = missileTargets[q];
+          if (m.owner && tg.id === m.owner) continue;   // nicht am eigenen Auto des Schützen
           if (Math.hypot(tg.x - m.x, tg.y - m.y, (tg.z || 0) - m.z) < (tg.r || 1.5)) { if (tg.onHit) tg.onHit(m); exploded = true; break; }
         }
       }
@@ -1868,6 +1887,10 @@
   const DRIVE_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];
   window.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') {   // Namensfeld: Tasten gehören dem Feld
+      if (e.code === 'Enter' || e.code === 'Escape') e.target.blur();
+      return;
+    }
     if (e.code === 'Space') {                       // Rakete
       e.preventDefault();
       if (!e.repeat) wantFire = true;
@@ -1987,6 +2010,7 @@
     if (i === ui.track) return;
     bests[ui.track] = lap.best;
     ui.track = i;
+    netClear(); netSend({ t: 'tr', track: i });
     track = DS.buildTrack(i, TRACK_WIDTH, 1.5);
     buildWorld(); buildMini();
     precompile = 2;                                  // neue Strecke: neue Materialien vorab übersetzen
@@ -2097,6 +2121,12 @@
     $('btnSound').addEventListener('click', toggleSound);
     DS.Audio.setVolume(ui.volume / 100);
     DS.Audio.setEnabled(ui.sound);
+    $('netName').value = ui.name;
+    $('netName').addEventListener('change', function () {
+      const n = cleanName($('netName').value);
+      if (n) { ui.name = n; save(); netSend({ t: 'nm', name: n }); }
+      $('netName').value = ui.name;
+    });
     $('puddles').checked = ui.puddles;
     $('puddles').addEventListener('change', function () {
       ui.puddles = $('puddles').checked; puddleGroup.visible = ui.puddles;
@@ -2156,7 +2186,7 @@
   // ------------------------------------------------------------------ HUD
   const hud = {
     speed: $('hudSpeed'), lat: $('hudLat'), beta: $('hudBeta'), drift: $('hudDrift'),
-    lap: $('hudLap'), best: $('hudBest'), ammo: $('hudAmmo'), ammoShown: -1, ammoGot: false, gF: $('gripF'), gR: $('gripR'),
+    lap: $('hudLap'), best: $('hudBest'), ammo: $('hudAmmo'), net: $('hudNet'), ammoShown: -1, ammoGot: false, gF: $('gripF'), gR: $('gripR'),
     thr: $('barThr'), brk: $('barBrk'), steer: $('barSteer'), charge: $('barCharge'), boost: $('barBoost'),
     g: $('gmeter'), mini: $('minimap'), latS: 0, longS: 0, betaS: 0
   };
@@ -2236,6 +2266,14 @@
     hud.steer.style.left = (50 + input.steer * 46) + '%';
 
     hud.lap.textContent = fmtTime(lap.time);
+    let netText = '–';
+    if (net.url) {
+      let n = 0;
+      net.remotes.forEach(function (r) { if (r.visible) n++; });
+      netText = net.state === 'online' ? (n ? (n + 1) + ' Fahrer' : 'allein') : net.state === 'voll' ? 'Strecke voll'
+        : net.state === 'verbinde' ? 'verbinde …' : 'offline';
+    }
+    if (net.shown !== netText) { net.shown = netText; hud.net.textContent = netText; $('netOut').textContent = netText; }
     if (hud.ammoShown !== ammo || hud.ammoGot) {
       hud.ammo.textContent = ammo; hud.ammo.classList.toggle('has', ammo > 0);
       if (hud.ammoGot) { hud.ammo.classList.remove('got'); void hud.ammo.offsetWidth; hud.ammo.classList.add('got'); hud.ammoGot = false; }
@@ -2265,6 +2303,11 @@
       m.fillStyle = p.off > 0 ? '#555a60' : 'hsl(' + Math.round(((padT * 0.35 + p.k * 0.1) % 1) * 360) + ',100%,60%)';
       m.fillRect(mini.X(p.x) - 2 * dpr, mini.Y(p.y) - 2 * dpr, 4 * dpr, 4 * dpr);
     }
+    net.remotes.forEach(function (r) {              // andere Fahrer
+      if (!r.visible) return;
+      m.fillStyle = '#' + r.color.toString(16).padStart(6, '0');
+      m.beginPath(); m.arc(mini.X(r.group.position.x), mini.Y(-r.group.position.z), 3.2 * dpr, 0, Math.PI * 2); m.fill();
+    });
     m.fillStyle = '#ffb400';
     m.beginPath(); m.arc(mini.X(car.x), mini.Y(car.y), 4 * dpr, 0, Math.PI * 2); m.fill();
   }
@@ -3032,6 +3075,177 @@
       : (input.throttle < 0.05 && car.speed > 2 && P.regen > 0.5));
     carView.tail.emissive.setHex(braking ? 0xff1a1a : 0x200000);
     carView.tail.color.setHex(braking ? 0xff3030 : 0x8a1010);
+    carView.braking = braking;
+  }
+
+  // ------------------------------------------------------------------ Online
+  /* Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke. Ein kleiner Online-Dienst auf dem Server
+   * (deploy/server/relay/relay.js, hinter /ws) reicht die Lage jedes Autos an alle anderen auf derselben Strecke weiter.
+   * Jeder fährt sein eigenes Auto wie bisher. Die anderen sind Geister: Man fährt durch sie hindurch. Sie werden mit
+   * 110 ms Verzug zwischen zwei Meldungen eingeblendet, damit sie trotz Netz flüssig fahren. Abgefeuerte Raketen gehen
+   * als Ereignis mit und fliegen bei allen. Sie explodieren an den anderen Autos, schaden ihnen aber (noch) nicht.
+   * Lokal (localhost) sucht das Spiel den Dienst auf Port 8378, unter file:// gibt es keinen Online-Modus. */
+  const NET = { hz: 20, delay: 110, hide: 3000 };
+  const NET_COLORS = [0xe63946, 0x2a9df4, 0x2ec27e, 0xf4a300, 0x9b5de5, 0xff6fb5, 0x00c2c7, 0xff7a1a, 0xc7e000, 0x6b7cff,
+    0xffffff, 0x8d5a3b];
+  const net = { url: null, ws: null, state: 'aus', id: 0, color: 0, retry: 1, timer: 0, sendAcc: 0, remotes: new Map(), shown: '' };
+  (function () {
+    if (location.protocol === 'file:') return;
+    const h = location.hostname;
+    net.url = (h === 'localhost' || h === '127.0.0.1') ? 'ws://' + h + ':8378/ws'
+      : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+  })();
+  const r3 = function (v) { return Math.round(v * 1000) / 1000; };
+  const netQa = new THREE.Quaternion(), netQb = new THREE.Quaternion();
+
+  function netConnect() {
+    if (!net.url || net.ws) return;
+    net.state = 'verbinde';
+    let ws;
+    try { ws = new WebSocket(net.url); } catch (e) { netRetry(); return; }
+    net.ws = ws;
+    ws.onopen = function () { net.retry = 1; net.state = 'online'; netSend({ t: 'hi', name: ui.name, track: ui.track }); };
+    ws.onmessage = function (ev) { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } netMessage(m); };
+    ws.onclose = function () { if (net.ws !== ws) return; net.ws = null; net.state = 'offline'; netClear(); netRetry(); };
+  }
+  function netRetry() {
+    clearTimeout(net.timer);
+    net.timer = setTimeout(netConnect, Math.min(30, 2 * net.retry) * 1000);
+    net.retry = Math.min(15, net.retry * 2);
+  }
+  function netSend(o) { if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(o)); }
+
+  function netMessage(m) {
+    switch (m.t) {
+      case 'me': net.id = m.i; net.color = m.c; net.state = 'online'; break;
+      case 'full': net.state = 'voll'; netClear(); break;
+      case 'roster': net.state = 'online'; netClear(); (m.list || []).forEach(netAdd); break;
+      case 'join': netAdd(m); break;
+      case 'bye': netRemove(m.i); break;
+      case 'nm': { const r = net.remotes.get(m.i); if (r) { r.name = m.n; netTag(r); } break; }
+      case 's': {
+        const r = net.remotes.get(m.i), d = m.d;
+        if (!r || !Array.isArray(d) || d.length < 14) return;
+        const now = performance.now(), off = now - d[0];
+        r.off = r.off === null ? off : Math.min(r.off, off);
+        r.snaps.push(d); r.last = now;
+        if (r.snaps.length > 40) r.snaps.shift();
+        break;
+      }
+      case 'fx': if (m.k === 'm' && Array.isArray(m.d) && m.d.length >= 6) remoteMissile(m.d, m.i); break;
+    }
+  }
+
+  // Ein anderes Auto: dasselbe Blender-Modell, der Lack in seiner Farbe, Namensschild darüber
+  function netAdd(m) {
+    if (!m || m.i === net.id || net.remotes.has(m.i)) return;
+    const color = NET_COLORS[(m.c | 0) % NET_COLORS.length];
+    const group = new THREE.Group(), body = new THREE.Group();
+    group.rotation.order = 'YZX'; group.add(body);
+    const made = DS.Cars.build();
+    body.add(made.body);
+    const wheels = [], spin = [];
+    for (let i = 0; i < 4; i++) {
+      const p = new THREE.Group(), side = i % 2 ? 1 : -1;
+      p.position.set(i < 2 ? P.a : -P.b, 0.33, side * DS.TRACK_HALF);
+      if (made.hub) p.add(made.hub(side));
+      const w = made.wheel(side); p.add(w);
+      group.add(p); wheels.push(p); spin.push(w);
+    }
+    group.visible = false;
+    scene.add(group);
+    const r = { id: m.i, name: m.n || 'Fahrer', color: color, group: group, body: body, wheels: wheels, spin: spin, made: made,
+      wheelR: 0.34, paint: null, tag: null, snaps: [], off: null, last: 0, visible: false, vf: 0,
+      target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i } };
+    made.ready.then(function () {
+      r.wheelR = made.wheelR;
+      made.body.traverse(function (n) {
+        if (n.material && n.material.name === 'Lack') {
+          if (!r.paint) { r.paint = n.material.clone(); r.paint.color.setHex(color); }
+          n.material = r.paint;
+        }
+      });
+    });
+    netTag(r);
+    missileTargets.push(r.target);
+    net.remotes.set(m.i, r);
+  }
+  function netTag(r) {
+    if (r.tag) { scene.remove(r.tag); r.tag.material.map.dispose(); r.tag.material.dispose(); }
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+    const g = c.getContext('2d');
+    g.font = '600 30px system-ui, -apple-system, sans-serif';
+    const w = Math.min(248, g.measureText(r.name).width + 52), x0 = (256 - w) / 2;
+    g.fillStyle = 'rgba(15,18,22,0.78)';
+    g.beginPath(); g.roundRect(x0, 8, w, 48, 12); g.fill();
+    g.fillStyle = '#' + r.color.toString(16).padStart(6, '0');
+    g.beginPath(); g.arc(x0 + 22, 32, 9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.textBaseline = 'middle';
+    g.fillText(r.name, x0 + 40, 33, w - 50);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false }));
+    sp.scale.set(4, 1, 1); sp.renderOrder = 10; sp.layers.set(1); sp.visible = r.visible;
+    scene.add(sp);
+    r.tag = sp;
+  }
+  function netRemove(id) {
+    const r = net.remotes.get(id);
+    if (!r) return;
+    scene.remove(r.group); scene.remove(r.tag);
+    r.tag.material.map.dispose(); r.tag.material.dispose();
+    if (r.paint) r.paint.dispose();
+    r.made.tail.dispose();                           // die Formen teilt es mit dem eigenen Auto, die bleiben
+    const k = missileTargets.indexOf(r.target);
+    if (k >= 0) missileTargets.splice(k, 1);
+    net.remotes.delete(id);
+  }
+  function netClear() { Array.from(net.remotes.keys()).forEach(netRemove); }
+
+  // Je Bild: eigene Lage senden (20-mal pro Sekunde), die anderen einblenden
+  function netStep(dt) {
+    if (!net.url) return;
+    const now = performance.now();
+    net.sendAcc += dt;
+    if (net.ws && net.ws.readyState === 1 && net.state === 'online' && net.sendAcc >= 1 / NET.hz) {
+      net.sendAcc = 0;
+      const g = carView.group, q = g.quaternion, b = carView.body;
+      const vf = car.vx * Math.cos(car.psi) + car.vy * Math.sin(car.psi);
+      net.ws.send(JSON.stringify({ t: 's', d: [Math.round(now), r3(g.position.x), r3(g.position.y), r3(g.position.z),
+        r3(q.x), r3(q.y), r3(q.z), r3(q.w), r3(b.position.y), r3(b.rotation.x), r3(b.rotation.z), r3(car.delta || 0), r3(vf),
+        carView.braking ? 1 : 0] }));
+    }
+    net.remotes.forEach(function (r) { remoteStep(r, now, dt); });
+  }
+  function remoteStep(r, now, dt) {
+    const s = r.snaps;
+    const vis = s.length > 0 && now - r.last < NET.hide;
+    if (vis !== r.visible) { r.visible = vis; r.group.visible = vis; r.tag.visible = vis; if (!vis) r.target.y = -1e6; }
+    if (!vis) return;
+    r.off += dt * 2;                                 // Uhrenabstand langsam lösen, eine kleinere Messung setzt ihn neu
+    const tt = now - r.off - NET.delay;
+    let a = s[0], b = null;
+    for (let k = s.length - 1; k >= 0; k--) if (s[k][0] <= tt) { a = s[k]; b = s[k + 1] || null; break; }
+    while (s.length > 3 && s[1][0] < tt - 500) s.shift();
+    let f = 0;
+    if (b) f = clamp((tt - a[0]) / Math.max(1, b[0] - a[0]), 0, 1); else b = a;
+    const L = function (k) { return a[k] + (b[k] - a[k]) * f; };
+    const g = r.group;
+    g.position.set(L(1), L(2), L(3));
+    netQa.set(a[4], a[5], a[6], a[7]); netQb.set(b[4], b[5], b[6], b[7]);
+    g.quaternion.slerpQuaternions(netQa, netQb, f);
+    r.body.position.set((P.a - P.b) / 2, L(8), 0);
+    r.body.rotation.set(L(9), 0, L(10));
+    r.vf = L(12);
+    const roll = r.vf / r.wheelR * Math.min(dt, 0.1);
+    for (let i = 0; i < 4; i++) {
+      r.wheels[i].position.set(i < 2 ? P.a : -P.b, r.wheelR, (i % 2 ? 1 : -1) * DS.TRACK_HALF);
+      r.wheels[i].rotation.y = i < 2 ? L(11) : 0;
+      r.spin[i].rotation.z = (r.spin[i].rotation.z - roll) % (2 * Math.PI);
+    }
+    const brake = (f < 0.5 ? a : b)[13] > 0.5;
+    r.made.tail.emissive.setHex(brake ? 0xff1a1a : 0x200000);
+    r.made.tail.color.setHex(brake ? 0xff3030 : 0x8a1010);
+    r.tag.position.set(g.position.x, g.position.y + 2.4, g.position.z);
+    r.target.x = g.position.x; r.target.y = -g.position.z; r.target.z = g.position.y + 0.6;
   }
 
   // ------------------------------------------------------------------ Ton
@@ -3068,6 +3282,7 @@
     else { readInput(now); simulate(fdt); }
     updateSound(fdt);
     updateCarView(fdt);
+    netStep(fdt);
     updateCamera(fdt);
     if (camShake > 0.002) {                         // Explosion in der Nähe: Kamera wackelt kurz
       camera.position.x += (Math.random() - 0.5) * camShake; camera.position.y += (Math.random() - 0.5) * camShake;
@@ -3088,13 +3303,14 @@
   resize();
   resetCar();
   requestAnimationFrame(frame);
+  netConnect();
 
   // Für Tests in der Konsole
   DS.app = {
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, net: net, netConnect: netConnect, netStep: netStep, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

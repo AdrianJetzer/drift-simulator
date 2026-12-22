@@ -97,6 +97,11 @@
   .prow label { font-weight: 600; }
   .prow output { color: var(--accent); font-weight: 700; white-space: nowrap; }
   .prow input[type=range] { width: 100%; margin: 6px 0 2px; accent-color: var(--accent); }
+  .prow input[type=text] {
+    width: 100%; box-sizing: border-box; margin: 6px 0 2px; padding: 7px 9px; border-radius: 6px; font: inherit;
+    background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid rgba(255,255,255,0.16);
+  }
+  .prow input[type=text]:focus { outline: none; border-color: var(--accent); }
   .hint { color: var(--muted); font-size: 12px; }
   .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; }
   .check input { accent-color: var(--accent); width: 16px; height: 16px; }
@@ -121,6 +126,7 @@
       <div class="kv"><span>Quer-g</span><b id="hudLat" class="num">0.00</b></div>
       <div class="kv"><span>Driftwinkel</span><b id="hudBeta" class="num">0°</b></div>
       <div class="kv"><span>Raketen</span><b id="hudAmmo" class="num">0</b></div>
+      <div class="kv"><span>Online</span><b id="hudNet">–</b></div>
       <div id="hudDrift">DRIFT</div>
       <div class="kv lapline"><span>Runde</span><b id="hudLap" class="num">0:00.00</b></div>
       <div id="hudBest" class="num">Beste Runde –</div>
@@ -186,6 +192,14 @@
         </table>
       </details>
       <details open>
+        <summary>Online</summary>
+        <div class="prow">
+          <div class="prow-head"><label for="netName">Dein Name</label><output id="netOut">–</output></div>
+          <input type="text" id="netName" maxlength="16" autocomplete="off" spellcheck="false">
+          <div class="hint">Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit. Die anderen Autos sind Geister: Man fährt durch sie hindurch. Raketen explodieren an ihnen, schaden aber noch nicht.</div>
+        </div>
+      </details>
+      <details open>
         <summary>Ansicht</summary>
         <div class="prow">
           <div class="prow-head"><label for="zoom">Sichtweite</label><output id="zoomOut">45 m</output></div>
@@ -207,14 +221,14 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=56"></script>
-<script src="js/physics.js?v=56"></script>
-<script src="js/arcade.js?v=56"></script>
-<script src="js/track.js?v=56"></script>
-<script src="js/audio.js?v=56"></script>
-<script src="js/billboards.js?v=56"></script>
-<script src="js/glb.js?v=56"></script>
-<script src="js/cars.js?v=56"></script>
-<script src="js/main.js?v=56"></script>
+<script src="js/params.js?v=57"></script>
+<script src="js/physics.js?v=57"></script>
+<script src="js/arcade.js?v=57"></script>
+<script src="js/track.js?v=57"></script>
+<script src="js/audio.js?v=57"></script>
+<script src="js/billboards.js?v=57"></script>
+<script src="js/glb.js?v=57"></script>
+<script src="js/cars.js?v=57"></script>
+<script src="js/main.js?v=57"></script>
 </body>
 </html>

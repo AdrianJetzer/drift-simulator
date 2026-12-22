@@ -1,5 +1,6 @@
 # Drift-Simulator auf dem Hetzner-Server, liegt dort unter /srv/drift-simulator/.
-# Ein kleiner Caddy liefert die statischen Dateien aus site/ aus. Aktualisieren: deploy/deploy.sh.
+# Ein kleiner Caddy liefert die statischen Dateien aus site/ aus und leitet /ws an den Online-Dienst (relay/relay.js).
+# Aktualisieren: deploy/deploy.sh.
 name: drift-simulator
 
 services:
@@ -17,6 +18,7 @@ services:
       proxy:
         # Unter diesem Namen findet der vordere Caddy uns.
         aliases: [drift-simulator]
+      intern: {}
     read_only: true
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
@@ -27,7 +29,30 @@ services:
     logging:
       options: { max-size: 5m, max-file: "3" }
 
+  # Online-Dienst: reicht die Lage der Autos an alle auf derselben Strecke weiter. Nur über web unter /ws erreichbar.
+  relay:
+    image: node:22-alpine
+    restart: unless-stopped
+    command: ["node", "/app/relay.js"]
+    user: node
+    working_dir: /app
+    environment:
+      ORIGINS: https://drift-simulator.2-29-223-205.sslip.io
+    volumes:
+      - ./relay:/app:ro
+    networks:
+      intern: {}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 50
+    logging:
+      options: { max-size: 5m, max-file: "3" }
+
 networks:
+  intern: {}
   # Das Netz des Caddy auf dem Server. Es gibt es schon, compose legt es nicht an.
   proxy:
     external: true
