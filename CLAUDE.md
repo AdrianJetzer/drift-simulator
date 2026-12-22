@@ -161,6 +161,12 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
   Gemessen in Node (120 km/h, Linksdrift, dann rechts): Stick 0.2 dreht die Nase in rund 0.7 s von 23° auf 3° gerade,
   höchstens 56 °/s, die Fahrtrichtung bleibt fast ruhig. Grösster Ruck wie vorher (2.3 k°/s²). Drift ohne Gegenlenken
   und Slalom unverändert (gleiche Endlage). Prüfskripte lagen im Scratchpad (`arc/left.js`, `flip.js`, `same.js`).
+- Behobener Fehler (v=76 bis 85, «wenn ich schnell von einem Drift rechts in den anderen Drift links wechsle, dann fährt das
+  Auto zuerst noch ca. 2 Sekunden mit Grip»): Der Seitenwechsel wartete, bis `off` ausgeklungen war, obwohl die Nase
+  längst gerade stand. Jetzt wechselt die Seite, sobald `beta` durch 0 geht: `off` übernimmt `beta`, die Drehung vom
+  Abfangen läuft als `swing` aus, der neue Drift baut sich in `SWITCH_IN · driftSwitch` auf. Gemessen bei 120 km/h, voll
+  von rechts nach links bis 18° quer: vorher 1.23 s, jetzt 0.79 s, davon 0.45 s bis gerade (aus der Geradeausfahrt 0.38 s).
+  Regler «Seitenwechsel im Drift» 0.3 s: 0.58 s, 1.5 s: 1.07 s.
 - Behobener Fehler (v=76/77, «das auto bleibt mit einem kleinen drift hängen … mini Drift geradeaus»): Das Ausklingen von
   `off` hing an der Stärke des Gegenlenkens. `steerS` wird nach dem Loslassen nie ganz 0, also klang der Winkel nie aus.
   Jetzt läuft das normale Ausklingen immer, das Abfangen kommt nur dazu. Bei Änderungen am Drift prüfen: Zufallsfahrten in
@@ -419,11 +425,16 @@ Rennen / die in der Lobby dürfen jetzt mitfahren».
   höchstens 180 s oder bis alle im Ziel sind) → `result` (9 s Ergebnis) → nächster Countdown. Leere Strecke: `idle`.
   Sind alle Fahrer weg, startet die Lobby sofort. Zeiten zum Prüfen über Umgebungsvariablen: `COUNT_MS`, `RACE_MS`,
   `RESULT_MS`, `MIN_LAP_MS`.
-- Meldung «race» an alle bei jeder Änderung: `{p: Phase, l: Restzeit ms, no, r: [[Nummer, Runden, Zielzeit]], w: Zahl in der
+- Meldung «race» an alle bei jeder Änderung: `{p: Phase, l: Restzeit ms, no, r: [[Nummer, Runden, Zielzeit, Startplatz]], w: Zahl in der
   Lobby, res: Ergebnis}`. Das Spiel meldet «lp» `{lap, ms}` je Runde. Der Dienst nimmt Runden nur der Reihe nach und nicht
   schneller als 15 s je Runde an. Zielzeit misst das Spiel, höchstens 2.5 s neben der Uhr des Diensts.
 - Wer im Countdown kommt, darf noch mit. Startplätze: vier nebeneinander, vorne 30 m nach der Linie (`raceGrid`). Der
   Sieger startet hinten, Neue ganz hinten (Wahl von Claude, ebenso Countdown und Ergebnisdauer).
+- Nie auf ein stehendes Auto (Wunsch: «wenn neue Autos ins Rennen kommen, dann bitte nicht dort, wo schon eins steht»):
+  Der Dienst vergibt feste Startplätze (4. Wert in `r`), Neue bekommen den ersten freien. Vorher galt die Stelle in der
+  Liste: Ging jemand im Countdown, rückte die Liste nach und der Nächste landete auf einem besetzten Platz.
+  Sonst (Zurück zum Start, Neustart nach Treffer, Rücksetzen, Betreten der Testfläche) sucht `placeCarFree` daneben oder
+  eine Reihe weiter. Beim Betreten kommt die Lage der anderen erst nach rund 0.7 s an, dann wird ausgewichen (`net.arrive`).
 - Lobby = zuschauen (`race.watch`, `watchStep`): eigenes Auto weg, `car` übernimmt die Lage des vordersten Fahrers, Kamera
   und Ton folgen ihm. Gesendet wird nichts, der Dienst leitet aus der Lobby auch nichts weiter. Wer im Ziel ist, rollt 4 s
   aus und schaut dann ebenso zu. Keine Waffen, Treffer und Stösse ausserhalb des Rennens (`raceOut`).
@@ -707,7 +718,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=84 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=86 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

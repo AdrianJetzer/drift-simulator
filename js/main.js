@@ -2688,8 +2688,32 @@
     car.theta = car.psi;
     skid.lift(); cam.snap = true;
   }
+  /* Wie placeCar, aber nicht auf ein anderes Auto (Wunsch: «nicht dort, wo schon eins steht»): Ist der Platz besetzt, der
+   * nächste freie daneben, sonst eine Reihe weiter (dir 1 = nach vorn, -1 = nach hinten). */
+  function placeCarFree(i, dir) {
+    const N = track.N, taken = function (x, y, z) {
+      let hit = false;
+      net.remotes.forEach(function (r) {
+        if (r.visible && !r.done && Math.abs(r.group.position.y - z) < 3 && Math.hypot(r.group.position.x - x, -r.group.position.z - y) < 5.2) hit = true;
+      });
+      return hit;
+    };
+    placeCar(i);
+    if (!net.remotes.size) return;
+    for (let row = 0; row < 8; row++) {
+      const k = (((i + dir * row * Math.round(7.5 / track.ds)) % N) + N) % N;
+      if (track.gap[k] || track.loopAt[k]) continue;
+      for (let q = 0; q < 3; q++) {
+        const off = [0, 5.5, -5.5][q], x = track.px[k] - track.ty[k] * off, y = track.py[k] + track.tx[k] * off;
+        const z = track.hasHeight ? track.hAt(k, 0, off) : 0;
+        if (taken(x, y, z)) continue;
+        placeCar(k); car.x = x; car.y = y; car.z = z;
+        return;
+      }
+    }
+  }
   function resetCar() {
-    placeCar(4);
+    placeCarFree(4, 1);
     ammo = 0;                                       // Raketen gibt es erst auf den Platten
     wreck.t = 0; wreck.shield = 0; shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0;
     clearMines(true);
@@ -3122,7 +3146,7 @@
     for (let n = 0; n < 26; n++) splash.emit(car.x, car.y, car.vx * 0.4, car.vy * 0.4, C_SPLASH, 0.1);
     DS.Audio.hit(10);
     wallHit = Math.max(wallHit, 8);
-    placeCar((j.start - Math.round(70 / track.ds) + N) % N);
+    placeCarFree((j.start - Math.round(70 / track.ds) + N) % N, -1);
     flash('Zu kurz gesprungen – mehr Tempo!');
   }
 
@@ -3158,7 +3182,7 @@
     for (let n = 0; n < 20; n++) splash.emit(car.x, car.y, car.vx * 0.4, car.vy * 0.4, C_DUST, 0.1);
     DS.Audio.hit(10);
     wallHit = Math.max(wallHit, 8);
-    placeCar((from - Math.round(70 / track.ds) + N) % N);
+    placeCarFree((from - Math.round(70 / track.ds) + N) % N, -1);
     flash('Neben der Strecke gelandet – zurück!');
   }
 
@@ -3926,7 +3950,7 @@
       case 'me': net.id = m.i; net.color = m.c; net.state = 'online'; break;
       case 'full': net.state = 'voll'; netClear(); raceOff(); break;
       case 'race': raceMessage(m); break;
-      case 'roster': net.state = 'online'; netClear(); (m.list || []).forEach(netAdd); break;
+      case 'roster': net.state = 'online'; netClear(); (m.list || []).forEach(netAdd); net.arrive = performance.now(); break;
       case 'join': netAdd(m); break;
       case 'bye': netRemove(m.i); break;
       case 'nm': { const r = net.remotes.get(m.i); if (r) { r.name = m.n; netTag(r); } break; }
@@ -4040,7 +4064,7 @@
     const now = performance.now(), fresh = !race.on || race.no !== m.no, was = race.phase;
     race.on = true; race.phase = m.p; race.no = m.no; race.end = now + m.l; race.racers = m.r || []; race.res = m.res || []; race.wait = m.w | 0;
     const slot = race.racers.findIndex(function (q) { return q[0] === net.id; });
-    if (m.p === 'count' && slot >= 0 && (fresh || race.watch || was !== 'count')) raceGrid(slot);
+    if (m.p === 'count' && slot >= 0 && (fresh || race.watch || was !== 'count')) raceGrid(race.racers[slot][3] === undefined ? slot : race.racers[slot][3]);
     else if (slot < 0 && !race.watch) raceWatch(true);
     if (m.p === 'race' && (was !== 'race' || fresh)) {
       race.t0 = now - (RACE.ms - m.l);
@@ -4178,6 +4202,15 @@
         r3(race.on ? myProg() : 0)] }));
     }
     net.remotes.forEach(function (r) { remoteStep(r, now, dt); });
+    // Neu auf der Strecke, ohne Startaufstellung (Testfläche): Die Lage der anderen kommt erst jetzt an, bei Bedarf ausweichen
+    if (net.arrive && now - net.arrive > 700) {
+      net.arrive = 0;
+      if (!race.on && car.speed < 1 && !car.air) {
+        let near1 = false;
+        net.remotes.forEach(function (r) { if (r.visible && Math.hypot(r.ix - car.x, r.iy - car.y) < 5.2) near1 = true; });
+        if (near1) resetCar();
+      }
+    }
   }
   // ------------------------------------------------------------------ Treffer, Wrack und Neustart (Online)
   /* Ob eine Rakete trifft, entscheidet der Schütze: Seine Rakete trifft ein fremdes Auto (so wie er es sieht), er meldet
@@ -4246,7 +4279,7 @@
           if (d <= len) i = (j.start - Math.round(70 / track.ds) + N) % N;
         });
         for (let k = 0; k < 200 && (track.gap[i] || track.loopAt[i]); k++) i = (i - 1 + N) % N;
-        placeCar(i);
+        placeCarFree(i, -1);
         wreck.shield = WRECK.shield;
       }
     } else if (wreck.shield > 0) wreck.shield = Math.max(0, wreck.shield - dt);

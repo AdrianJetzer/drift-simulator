@@ -12,6 +12,7 @@
   'use strict';
 
   const G = 9.81, RAD = Math.PI / 180;
+  const SWITCH_IN = 0.4;                     // Anteil von driftSwitch für den Aufbau des neuen Drifts
   const HOP = 0.22;                          // Dauer des Hüpfers beim Drift-Start (s)
   const clamp = function (x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); };
   const wrap = function (a) {
@@ -105,6 +106,7 @@
     // Steht der Stick beim Drücken noch in der Mitte, wartet die Taste, bis er eine Seite zeigt.
     const raw = inp.steer, rawSide = Math.abs(raw) > 0.2 ? (raw < 0 ? 1 : -1) : 0;
     const hold = btn && rawSide !== 0;
+    const swLen = SWITCH_IN * P.driftSwitch;             // zweiter Teil des Seitenwechsels: aus der Geraden in den neuen Drift
     let wantSwitch = false;                              // Stick verlangt einen Drift zur anderen Seite
     if (!c.drift) {
       const auto = P.autoDrift && latCmd > P.driftG;
@@ -124,7 +126,13 @@
           const nd = st < 0 ? 1 : -1;
           // Die Seite wechselt erst, wenn das Auto durch das Gegenlenken gerade steht; bis dahin fängt es den Drift ab
           wantSwitch = nd !== c.driftDir;
-          if (wantSwitch && Math.abs(c.off) < 1.5 * RAD) { c.swT = P.driftSwitch; c.driftDir = nd; wantSwitch = false; }
+          // Gerade heisst: die Nase zeigt in die Fahrtrichtung (beta), nicht erst wenn auch `off` ausgeklungen ist. Sonst fuhr
+          // das Auto zwischen zwei Drifts über eine halbe Sekunde mit Grip («fängt erst später mit dem Drift an»).
+          if (wantSwitch && (Math.abs(c.off) < 1.5 * RAD || beta * c.driftDir <= 0)) {
+            c.swT = swLen; c.driftDir = nd; wantSwitch = false;
+            c.off = beta;                            // steht gerade: gleiche Lage wie beim Einlenken aus der Geradeausfahrt
+            c.swing = c.catchV || 0;                 // die Drehung vom Abfangen läuft weich aus statt abzubrechen
+          }
         }
         c.exitT = latCmd < 0.5 * P.driftG ? c.exitT + dt : 0;
         if (c.exitT > 0.25 || s < P.minDrift * 0.6) endDrift(c, P);
@@ -133,8 +141,8 @@
     if (c.swT > 0) c.swT = c.drift ? Math.max(0, c.swT - dt) : 0;
     // Seitenwechsel im Drift: Grundwinkel und Karosserie schwenken in P.driftSwitch Sekunden auf die neue Seite,
     // weich an- und auslaufend. Vorher riss eine feste Rate die Karosserie mit bis 190 °/s herum («zu ruckartig»).
-    const swU = c.swT > 0 ? 1 - c.swT / P.driftSwitch : 1;
-    const swTarget = c.swT > 0 ? 2 * P.driftAngle / P.driftSwitch * (1.4 * Math.sin(Math.PI * swU) + 0.3 * swU) : 12;
+    const swU = c.swT > 0 ? 1 - c.swT / swLen : 1;
+    const swTarget = c.swT > 0 ? 2 * P.driftAngle / swLen * (0.25 + 1.2 * Math.sin(Math.PI * swU)) : 12;
     // nach dem Wechsel wächst die Grenze nur langsam wieder, sonst gäbe es am Ende einen neuen Ruck
     c.swLim = Math.min(swTarget, (c.swLim === undefined ? 12 : c.swLim) + 3 * dt);
     const swLim = c.swLim;
@@ -178,13 +186,19 @@
     c.off += clamp(offT - c.off, -offRate * dt, offRate * dt);
     if (counter > 0) {                               // das Abfangen kommt dazu: weich an- und auslaufend
       c.cr = Math.min(P.counterRate * clamp(counter * 1.5, 0, 1), (c.cr || 0) + 4 * dt);
-      const r = Math.min(c.cr, swLim), goal = wantSwitch ? 0 : offT * (1 - counter);
+      const r = Math.min(c.cr * (wantSwitch ? clamp(0.8 / P.driftSwitch, 0.5, 3) : 1), swLim), goal = wantSwitch ? 0 : offT * (1 - counter);
       const d = clamp((goal - c.off) * Math.min(1, 5 * dt), -r * dt, r * dt);
+      c.catchV = d * offSide < 0 ? d / dt : 0;
       if (d * offSide < 0) { c.off += d; c.psi += d; }   // die Nase dreht in die Fahrtrichtung, die Fahrtrichtung bleibt
-    } else c.cr = 0;
+    } else { c.cr = 0; c.catchV = 0; }
+    if (c.swing) {
+      c.psi += c.swing * dt;
+      c.swing *= Math.exp(-7 * dt);
+      if (!c.drift || Math.abs(c.swing) < 0.002) c.swing = 0;
+    }
     // Direktheit: ein Teil der Drehung geht im Drift sofort in die Fahrtrichtung, der Bogen folgt dem Stick ohne Verzug.
     // Beim Gegenlenken und am Anfang eines Seitenwechsels nicht: dort dreht zuerst die Karosserie, die Fahrtrichtung folgt.
-    c.theta += omega * dt * P.driftDirect * dk * (1 - counter) * swU * swU;
+    c.theta += omega * dt * P.driftDirect * dk * (1 - counter);
     const err = wrap(c.psi - c.off - c.theta);
     let chase = err * Math.min(1, grip * dt);
     if (c.drift && err * c.driftDir < 0) {

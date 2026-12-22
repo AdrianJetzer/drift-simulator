@@ -127,8 +127,8 @@ for (let k = 0; k < TRACKS; k++) rooms.push({ track: k, phase: 'idle', no: 0, en
 function members(room) { const out = []; clients.forEach(function (c) { if (c.race && !c.gone && c.track === room.track) out.push(c); }); return out; }
 function raceMsg(room) {
   const r = [];
-  room.racers.forEach(function (q, id) { r.push([id, q.laps, q.ms]); });
-  return JSON.stringify({ t: 'race', p: room.phase, l: Math.max(0, room.end - Date.now()), no: room.no, r: r,   // r: [Nummer, Runden, Zielzeit]
+  room.racers.forEach(function (q, id) { r.push([id, q.laps, q.ms, q.slot]); });
+  return JSON.stringify({ t: 'race', p: room.phase, l: Math.max(0, room.end - Date.now()), no: room.no, r: r,   // r: [Nummer, Runden, Zielzeit, Startplatz]
     w: members(room).filter(function (c) { return !room.racers.has(c.id); }).length, res: room.phase === 'result' ? room.res : [] });
 }
 function tellRace(room) { const m = raceMsg(room); members(room).forEach(function (c) { send(c, m); }); }
@@ -139,7 +139,7 @@ function startCountdown(room) {
   const last = room.res.map(function (q) { return q.i; });
   const rank = function (c) { const k = last.indexOf(c.id); return k < 0 ? 1000 + c.id : last.length - k; };
   list.sort(function (a, b) { return rank(a) - rank(b); });
-  room.racers = new Map(list.map(function (c) { c.prog = 0; return [c.id, { laps: 0, ms: 0 }]; }));
+  room.racers = new Map(list.map(function (c, k) { c.prog = 0; return [c.id, { laps: 0, ms: 0, slot: k }]; }));
   room.phase = 'count'; room.no++; room.end = Date.now() + COUNT_MS;
   tellRace(room);
 }
@@ -175,7 +175,12 @@ function raceJoin(c) {
   if (!c.race || c.track < 0 || c.track === FREE_TRACK) return;
   const room = rooms[c.track];
   c.prog = 0;
-  if (room.phase === 'count') room.racers.set(c.id, { laps: 0, ms: 0 });
+  if (room.phase === 'count') {                        // fester Startplatz: der erste, auf dem niemand steht (auch wenn vorher jemand ging)
+    const used = Array.from(room.racers.values()).map(function (q) { return q.slot; });
+    let slot = 0;
+    while (used.indexOf(slot) >= 0) slot++;
+    room.racers.set(c.id, { laps: 0, ms: 0, slot: slot });
+  }
   if (room.phase === 'idle') startCountdown(room); else tellRace(room);
 }
 function raceLeave(c, track) {
