@@ -163,6 +163,9 @@
   skyDome.renderOrder = -10;
   skyDome.frustumCulled = false;
   scene.add(skyDome);
+  // Alpen, Hügel und Stadt am Horizont (js/horizon.js), für alle Strecken dieselben
+  const horizon = DS.Horizon.build(SUN_DIR, !!(window.matchMedia && matchMedia('(pointer: coarse)').matches));
+  scene.add(horizon);
 
   function noiseTexture(base, strength, size, blotches, seed) {
     const c = document.createElement('canvas'); c.width = c.height = size;
@@ -4468,6 +4471,9 @@
     updateFog(fdt);
     DS.Trees.uTime.value = (now / 1000) % 3600;      // Wind in den Bäumen
     skyDome.position.copy(camera.position);
+    horizon.visible = ui.cam === 'chase';           // von oben läge der Ring neben der Strecke
+    const box = track.bbox, hx = (box.minX + box.maxX) / 2, hz = -(box.minY + box.maxY) / 2;
+    horizon.position.set(hx + (camera.position.x - hx) * 0.8, 0, hz + (camera.position.z - hz) * 0.8);
     const dropScale = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
     for (let k = 0; k < ALL_DROPS.length; k++) ALL_DROPS[k].mat.uniforms.uScale.value = dropScale;
     renderWater(fdt);

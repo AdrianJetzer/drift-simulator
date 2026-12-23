@@ -20,8 +20,8 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 - three.js liegt als `vendor/three.min.js` (r159) bei. Das ist die letzte Version mit klassischem Build,
   die Warnung dazu in der Konsole ist harmlos. Nicht aktualisieren.
 - Ton ist vollständig mit Web Audio synthetisiert, es gibt keine Audiodateien.
-- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, trees, main.
-- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen zehn erhöhen.
+- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, trees, horizon, main.
+- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen elf erhöhen.
   Die Nummer steht im Spiel halb durchsichtig unten rechts (`#version`, Wunsch: «sonst weiss ich nie, ob ich schon das
   neuste fahre»), `main.js` liest sie aus der eigenen Skriptadresse. Darum bei jeder Änderung erhöhen, auch an `index.html`.
   `cars.js` hängt dieselbe Nummer auch an die Modelle in `models/` (liest sie aus der eigenen Skriptadresse).
@@ -67,6 +67,7 @@ Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io
 | `js/glb.js` | Kleiner eigener Lader für `.glb` aus Blender (`DS.loadGLB`) |
 | `js/cars.js` | Das Auto `DS.Cars`: lädt `models/rally.glb`, Ersatzblock, falls das nicht geht |
 | `js/trees.js` | Bäume `DS.Trees`: Laubbaum, Birke, Tanne, Busch |
+| `js/horizon.js` | Horizont `DS.Horizon`: Alpen, Hügel, Stadt |
 | `blender/rally.py` | Baut das Blender-Auto per Skript, schreibt `models/rally.glb` und `blender/rally.blend` |
 | `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Online, Hauptschleife |
 | `deploy/server/relay/relay.js` | Online-Dienst (Node ohne Pakete), läuft auf dem Server als Container `relay` |
@@ -327,6 +328,18 @@ Auf Wunsch «zum abschluss machen wir jetzt noch die Bäume schön» (vorher 190
   Ein Wellenmuster teilt sie in Tannen- und Laubgruppen (`buildWorld()`), dazu Büsche, mindestens 7 m neben der Fahrbahn.
 - Handy: ohne Büsche. Büsche werfen nirgends Schatten. Gemessen am Mac (1280 × 800, noch mit Buschschatten): Bild 1.4 → 1.8 ms.
   Auf einem echten Handy nicht gemessen.
+
+## Horizont (`js/horizon.js`)
+
+Auf Wunsch «der Horizont ist noch etwas leer … hügel / berge / skylines». Aus sechs Bildern wählte der Benutzer «F, der Mix».
+
+- Ein Ring, 640–1160 m weit weg, derselbe für alle Strecken: Alpen mit Schnee im Norden (`ALPS`), Stadt mit beleuchteten
+  Fenstern im Osten (`CITY`), bewaldete Hügel rundherum, im Süden höher. Um die Sonne im Westen bleibt es niedrig.
+- Licht (`SUN_DIR`) und Dunst sind beim Laden fest eingerechnet. Drei Netze, drei Zeichenaufrufe, kein Schatten. Der Ring wandert
+  zu 80 % mit der Kamera mit, sonst stünden die Berge am Rand grosser Strecken plötzlich nah. Spiegelt sich in der Furt.
+- Nur in der Sicht von hinten sichtbar. Handy: gröberes Netz. Gemessen am Mac (1600 × 1200): Bild rund 0.1–0.2 ms mehr,
+  Bauen 42 ms beim Laden. Auf einem echten Handy nicht gemessen.
+- Verworfene Vorschläge: nur Hügel, nur Alpen, nur Skyline, Tafelberge, Hügel mit Windrädern.
 
 ## Raketenwerfer (`js/main.js`, `js/audio.js`)
 
@@ -760,7 +773,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=101 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=103 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.
