@@ -146,7 +146,7 @@
         };
       };
       // Summe -> Kompressor (hält alles zusammen, verhindert Übersteuern) -> Lautstärke
-      const bus = gain(1), master = gain(0.5);
+      const bus = gain(1), master = gain(0);                        // applyVolume blendet ein
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -13; comp.knee.value = 10; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.16;
       // Schläge und Boost gehen am Kompressor vorbei, damit sie über dem Motor liegen; ein Begrenzer schützt am Schluss
@@ -489,13 +489,13 @@
   }
 
   // ------------------------------------------------------------------ Laufzeit
-  let ctx = null, graph = null, building = false, enabled = true, volume = 0.7, lastHit = 0, lastRock = 0, lastBoom = 0, wasBoost = false;
+  let ctx = null, graph = null, building = false, enabled = true, quiet = false, volume = 0.7, lastHit = 0, lastRock = 0, lastBoom = 0, wasBoost = false;
   const drive = createDrive();
   // Handy und Tablet: grösserer Puffer, damit der Ton nicht kratzt, wenn das Gerät warm wird und langsamer rechnet
   const PHONE = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
   function applyVolume() {
-    if (graph) graph.master.gain.setTargetAtTime(enabled ? volume * volume : 0, ctx.currentTime, 0.03);
+    if (graph) graph.master.gain.setTargetAtTime(enabled && !quiet ? volume * volume : 0, ctx.currentTime, 0.03);
   }
   /* Browser erlauben Ton erst nach einem Klick oder Tastendruck */
   function unlock() {
@@ -536,6 +536,7 @@
       else if (!enabled) teardown();
       applyVolume();
     },
+    setQuiet: function (q) { quiet = q; applyVolume(); },          // auf dem Home-Screen: Motor und Reifen still, dort läuft der Titelsong
     setVolume: function (v) { volume = clamp(v, 0, 1); applyVolume(); },
     /* 'off' = ausgeschaltet, 'locked' = wartet auf Klick oder Taste, 'on' = läuft */
     state: function () { return !enabled ? 'off' : (ctx && graph && ctx.state === 'running' ? 'on' : 'locked'); },

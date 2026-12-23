@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Drift-Simulator</title>
+<link rel="preload" as="image" href="images/title.webp" imagesrcset="images/title-small.webp 1280w, images/title.webp 2560w" imagesizes="max(100vw, 178vh)">
 <style>
   :root {
     --bg: #14171b; --panel: #1b1f25; --line: #2c323a; --text: #e8ebef; --muted: #8d96a3;
@@ -215,6 +216,42 @@
   @media (max-height: 900px) { body.admin #raceList { display: none !important; } }
   @media (orientation: portrait) { body.touch #raceBar { bottom: 250px; } }
 
+  /* Home: Titelbild mit Schriftzug und zwei Knöpfen. Liegt über dem Spiel, nur Ton und Vollbild bleiben oben rechts */
+  #home { display: none; position: absolute; inset: 0; z-index: 10; overflow: hidden; background: #6f9fd8; user-select: none; -webkit-user-select: none; }
+  body.home #home { display: block; }
+  body.home #stageButtons, body.home #version { z-index: 11; }
+  body.home #version { opacity: 0.75; }
+  body.home #btnCam, body.home #btnAbort, body.home #btnHome { display: none; }
+  #home img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 48% 42%; animation: homeDrift 26s ease-in-out infinite alternate; }
+  @keyframes homeDrift { from { transform: scale(1.0); } to { transform: scale(1.07) translate(-0.6%, 0.8%); } }
+  @media (prefers-reduced-motion: reduce) { #home img { animation: none; } }
+  #home::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(8, 12, 18, 0.82) 0%, rgba(8, 12, 18, 0.45) 26%, rgba(8, 12, 18, 0) 52%); pointer-events: none; }
+  #homeBox {
+    --u: min(1vw, 1.75vh); position: absolute; z-index: 1; left: calc(4 * var(--u) + env(safe-area-inset-left)); right: calc(4 * var(--u) + env(safe-area-inset-right));
+    bottom: calc(4 * var(--u) + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; justify-content: space-between; gap: calc(3 * var(--u));
+  }
+  #homeLogo { margin: 0; font-weight: 900; font-style: italic; line-height: 0.82; letter-spacing: -0.04em; text-transform: uppercase; color: #fff; text-shadow: 0 0.04em 0 #14171b, 0 0.1em 0.3em rgba(0,0,0,0.55); }
+  #homeLogo b { display: block; font-size: calc(13 * var(--u)); color: var(--accent); font-weight: 900; }
+  #homeLogo span { display: block; font-size: calc(5.68 * var(--u)); margin-top: 0.12em; }
+  #homeMenu { display: flex; gap: calc(1.2 * var(--u)); }
+  #homeMenu button {
+    width: calc(23 * var(--u)); min-width: 150px; padding: calc(1.6 * var(--u)) calc(2 * var(--u)); border: 0; border-radius: 8px; transform: skewX(-12deg); text-align: left;
+    background: rgba(20, 23, 27, 0.93); color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,0.45); touch-action: manipulation; transition: background 0.12s, color 0.12s;
+  }
+  #homeMenu button.focus { background: var(--accent); color: #1a1300; }
+  #homeMenu button > div { transform: skewX(12deg); } #homeMenu b, #homeMenu span { display: block; white-space: nowrap; }
+  #homeMenu b { font-size: max(20px, calc(3.4 * var(--u))); font-weight: 900; line-height: 1.1; }
+  #homeMenu span { font-size: max(11px, calc(1.5 * var(--u))); font-weight: 600; opacity: 0.8; }
+  #homePress { display: none; font-size: max(17px, calc(2.6 * var(--u))); font-weight: 800; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.8); padding-bottom: calc(1.5 * var(--u)); animation: homeBlink 1.5s ease-in-out infinite; }
+  @keyframes homeBlink { 50% { opacity: 0.35; } }
+  #home:not([data-stage=menu]) #homeMenu { display: none; }
+  #home[data-stage=press] { cursor: pointer; } #home[data-stage=press] #homePress { display: block; }
+  @media (max-aspect-ratio: 1/1) {                  /* hochkant: Schriftzug über den Knöpfen */
+    #home img { object-position: 57% 50%; }
+    #homeBox { --u: 1.75vw; flex-direction: column; align-items: flex-start; }
+    #homeMenu { flex-direction: column; width: 100%; } #homeMenu button { width: 94%; margin-left: 3%; padding: 14px 20px; }
+  }
+
   #version {
     position: absolute; right: calc(8px + env(safe-area-inset-right)); bottom: calc(4px + env(safe-area-inset-bottom)); z-index: 2;
     font-size: 12px; color: #fff; opacity: 0.45; text-shadow: 0 1px 2px rgba(0,0,0,0.7); pointer-events: none;
@@ -268,7 +305,7 @@
   }
 </style>
 </head>
-<body>
+<body class="home">
 <div id="app">
   <main id="stage">
     <canvas id="view"></canvas>
@@ -321,7 +358,21 @@
       <div id="pickFoot"></div>
     </div>
 
+    <div id="home" data-stage="wait">
+      <img src="images/title.webp" srcset="images/title-small.webp 1280w, images/title.webp 2560w" sizes="max(100vw, 178vh)" alt="Das Rally-Auto fliegt über einen Kicker, dahinter ein Verfolger, der zwei Raketen abfeuert" draggable="false">
+      <div id="homeBox">
+        <h1 id="homeLogo"><b>Drift</b><span>Simulator</span></h1>
+        <div id="homePress"></div>
+        <div id="homeMenu">
+          <button id="home_offline"><div><b>Offline</b><span>Gegen 6 Gegner</span></div></button>
+          <button id="home_online"><div><b>Online</b><span>Mit allen, die da sind</span></div></button>
+        </div>
+      </div>
+      <audio id="song" src="music/title.m4a" loop preload="auto"></audio>
+    </div>
+
     <div id="stageButtons">
+      <button id="btnHome" title="Zurück zum Titelbild" aria-label="Zurück zum Titelbild" data-icon="home"></button>
       <button id="btnAbort" title="Haben alle im Rennen das gedrückt, kommt die Streckenwahl. Nochmals drücken nimmt es zurück." aria-label="Rennen abbrechen" data-icon="abort"><span id="abortCount"></span></button>
       <button id="btnCam" title="Kamera wechseln (C): von oben, von hinten" aria-label="Kamera wechseln" data-icon="cam"></button>
       <button id="btnSound" title="Ton ein-/ausschalten (M)" aria-label="Ton"></button>
@@ -410,16 +461,18 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=115"></script>
-<script src="js/physics.js?v=115"></script>
-<script src="js/arcade.js?v=115"></script>
-<script src="js/track.js?v=115"></script>
-<script src="js/audio.js?v=115"></script>
-<script src="js/billboards.js?v=115"></script>
-<script src="js/glb.js?v=115"></script>
-<script src="js/cars.js?v=115"></script>
-<script src="js/trees.js?v=115"></script>
-<script src="js/horizon.js?v=115"></script>
-<script src="js/main.js?v=115"></script>
+<script src="js/params.js?v=118"></script>
+<script src="js/physics.js?v=118"></script>
+<script src="js/arcade.js?v=118"></script>
+<script src="js/track.js?v=118"></script>
+<script src="js/audio.js?v=118"></script>
+<script src="js/billboards.js?v=118"></script>
+<script src="js/glb.js?v=118"></script>
+<script src="js/cars.js?v=118"></script>
+<script src="js/trees.js?v=118"></script>
+<script src="js/horizon.js?v=118"></script>
+<script src="js/bots.js?v=118"></script>
+<script src="js/room.js?v=118"></script>
+<script src="js/main.js?v=118"></script>
 </body>
 </html>

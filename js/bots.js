@@ -1,13 +1,13 @@
-/* Drift-Simulator – Computer-Gegner. Sie fahren im Online-Dienst, damit alle Spieler dieselben Autos am selben Ort sehen.
+/* Drift-Simulator – Computer-Gegner. Online fahren sie im Online-Dienst (Node), damit alle Spieler dieselben Autos am selben Ort sehen,
+ * im Offline-Modus im Browser. Dieselbe Datei läuft an beiden Orten, das Rennen drumherum führt room.js.
  * Für das Spiel sind sie gewöhnliche andere Fahrer: dieselben Meldungen (s, fx), dazu die Marke b: 1 in join und roster.
  *
  * Kein Fahrmodell wie im Spiel: Ein Gegner folgt der Strecke über Weg s (m ab der Startlinie) und Seite n (m, links positiv).
  * Tempo aus der Krümmung (mit Bremsweg), Driftwinkel nur fürs Bild. Springen, Fallen und Abheben an Kuppen rechnet er aber
  * wie das Spiel (vertical() in main.js), mit derselben Strecke aus js/track.js. */
+(function () {
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
+const NODE = typeof module !== 'undefined' && !!module.exports;
 
 const WIDTH = 21.6, SPACING = 1.5, HW = WIDTH / 2;     // wie TRACK_WIDTH in main.js
 const DT = 1 / 60, G = 19.62;                          // doppelte Schwerkraft im Flug, wie G_AIR
@@ -25,7 +25,9 @@ const rand = function (a, b) { return a + Math.random() * (b - a); };
 
 // ---------------------------------------------------------------- Strecken
 function loadBuilder() {
-  const places = [path.join(__dirname, 'track.js'), path.join(__dirname, '../../../js/track.js')];
+  if (!NODE) return window.DS.buildTrack;
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const places = [path.join(__dirname, 'track.js'), path.join(__dirname, '../js/track.js')];
   const file = places.find(function (p) { return fs.existsSync(p); });
   if (!file) return null;
   const win = {};
@@ -437,4 +439,6 @@ function create(opt) {                                 // opt: { send(text), lap
   };
 }
 
-module.exports = { create: create, LAPS: LAPS };
+const api = { create: create, LAPS: LAPS };
+if (NODE) module.exports = api; else (window.DS = window.DS || {}).Bots = api;
+})();

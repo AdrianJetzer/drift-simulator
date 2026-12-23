@@ -20,8 +20,8 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 - three.js liegt als `vendor/three.min.js` (r159) bei. Das ist die letzte Version mit klassischem Build,
   die Warnung dazu in der Konsole ist harmlos. Nicht aktualisieren.
 - Ton ist vollständig mit Web Audio synthetisiert, es gibt keine Audiodateien.
-- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, trees, horizon, main.
-- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen elf erhöhen.
+- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, trees, horizon, bots, room, main.
+- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen dreizehn erhöhen.
   Die Nummer steht im Spiel halb durchsichtig unten rechts (`#version`, Wunsch: «sonst weiss ich nie, ob ich schon das
   neuste fahre»), `main.js` liest sie aus der eigenen Skriptadresse. Darum bei jeder Änderung erhöhen, auch an `index.html`.
   `cars.js` hängt dieselbe Nummer auch an die Modelle in `models/` (liest sie aus der eigenen Skriptadresse).
@@ -40,13 +40,13 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 
 Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io/ (http leitet auf https um).
 
-- Aktualisieren: `sh deploy/deploy.sh` im Projektordner. Das kopiert `index.html`, `admin/`, `js/`, `models/` und `vendor/` nach
+- Aktualisieren: `sh deploy/deploy.sh` im Projektordner. Das kopiert `index.html`, `admin/`, `js/`, `models/`, `images/`, `music/` und `vendor/` nach
   `/srv/drift-simulator/site` (per SSH als `root@2.29.223.205`) und startet den Container, falls nötig.
   Nur auf Wunsch des Benutzers ausführen, der Stand ist danach sofort öffentlich.
 - Auf dem Server liefert ein eigener kleiner Caddy-Container die Dateien aus (`deploy/server/compose.yaml`,
   `deploy/server/Caddyfile`), mit `Cache-Control: no-cache`, damit ein neuer Stand sofort gilt. Unter `/ws` leitet er
   an den Online-Dienst weiter (Container `relay`, `node:22-alpine`, nur im internen Netz `intern`).
-- `deploy.sh` kopiert auch `relay.js`, `bots.js` und `js/track.js` nach `relay/` (die Gegner brauchen die Strecken, eine
+- `deploy.sh` kopiert auch `relay.js`, `js/room.js`, `js/bots.js` und `js/track.js` nach `relay/` (die Gegner brauchen die Strecken, eine
   Änderung an `track.js` startet darum auch `relay` neu) und startet `relay` bzw. `web` nur neu, wenn sich deren Datei
   geändert hat (ein Neustart des Dienstes trennt alle Fahrer kurz, sie verbinden sich von selbst wieder).
   Vor einem Neustart von `web` prüft es die Caddy-Konfiguration.
@@ -94,8 +94,33 @@ Power-Up», «Die Buttons mit Text werden mit Icons dargestellt». Aus fünf Bil
 | `blender/rally.py` | Baut das Blender-Auto per Skript, schreibt `models/rally.glb` und `blender/rally.blend` |
 | `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Online, Hauptschleife |
 | `deploy/server/relay/relay.js` | Online-Dienst (Node ohne Pakete), läuft auf dem Server als Container `relay` |
-| `deploy/server/relay/bots.js` | Computer-Gegner, laufen im Online-Dienst |
+| `js/room.js` | Raum: Rennuhr, Streckenwahl, Weitergabe. Läuft im Online-Dienst und im Browser (Offline-Modus) |
+| `js/bots.js` | Computer-Gegner, laufen im Raum |
+| `images/title.webp`, `title-small.webp` | Titelbild |
+| `music/title.m4a` | Titelsong |
+| `blender/titel/` | Skripte für das Titelbild |
 | `serve.ps1` | Kleiner statischer Webserver in PowerShell |
+
+## Home, Offline und Online (`js/main.js` Abschnitt «Home», `js/room.js`, v=116)
+
+Wunsch: «Wenn jemand neu auf die Seite kommt, landet er im Home … Auf dem Home Screen läuft dieser Song. Nur da, nicht im game.
+Offline-Mode: er spielt gegen die 6 Gegner … Online-Mode: falls niemand da ist, ein Rennen started, sonst landet er in der Lobi».
+
+- Jedes Laden beginnt im Home (`home.open`, `body.home`). Solange fährt und zeichnet das Spiel nichts und ist mit niemandem verbunden.
+  `homePlay('offline' | 'online')` startet, `homeOpen()` (Haus-Knopf oben rechts, Wahl von Claude) meldet ab und räumt auf (`netLeave`).
+- Die Versionsnummer unten rechts ist auch im Home zu sehen (Wunsch, v=118).
+- Song: Browser erlauben ihn erst nach einem Klick. Lehnt der Browser ab, steht zuerst «Klicken oder Taste drücken» (`home.stage`
+  `press`), danach kommen die Knöpfe (`menu`). Beim Start blendet er in 0.9 s aus. Motor und Reifen sind im Home still (`DS.Audio.setQuiet`).
+  Der Ton ist bei jedem Laden an, auch wenn er zuletzt ausgeschaltet war (Wunsch, v=117). Der erste Klick auf den Lautsprecher startet den Song.
+  Quelle: Suno, vom Benutzer geliefert, in AAC umgewandelt, ohne Metadaten.
+- Offline: `DS.Room.offline({ fill: 7 })` sieht aus wie ein WebSocket, dahinter läuft derselbe Raum wie im Online-Dienst (`room.js`).
+  Sieben Autos, also sechs Gegner. Online bleiben es sechs Autos, allein also fünf Gegner.
+  `room.js` und `bots.js` dürfen darum nichts nur für Node oder nur für den Browser benutzen.
+- Titelbild: aus fünf und nochmals fünf Entwürfen wählte er «A4: Tief und nah». Neu rechnen:
+  `sh blender/titel/alle.sh 6 2560 1440 220 fin`, danach mit ffmpeg leicht geschärft und mit cwebp gespeichert.
+- Gemessen (Testbrowser am Mac): drei Offline-Rennen, Gegner stehen in 0 % der Bilder, längstes Bild 16.8 ms. Echtes Handy nicht geprüft,
+  Mischung und Lautstärke des Songs nicht gehört.
+- Prüfen: Tests müssen zuerst `DS.app.homePlay('online')` aufrufen, von selbst verbindet sich das Spiel nicht mehr.
 
 ## Koordinaten
 
@@ -556,7 +581,7 @@ Rennen / die in der Lobby dürfen jetzt mitfahren».
   mit Autopilot im Zeitraffer, Ziel, Zuschauen, Ergebnis, Einstieg mitten im Rennen, Abbruch der Verbindung,
   Streckenwechsel, Handy-Grösse. Nicht mit echten Fahrern.
 
-## Computer-Gegner (`deploy/server/relay/bots.js`)
+## Computer-Gegner (`js/bots.js`)
 
 Auf Wunsch «bau die Computer-Gegner, erst mal lokal» (v=110). Vorgeschlagen war: Feld auffüllen, driften, springen,
 Power-Ups sammeln, zurückschiessen, Platz machen für echte Fahrer.
@@ -906,12 +931,14 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
+- Home, Titelsong, Offline-Modus (v=117): auf dem Server geprüft, Rückmeldung vom Benutzer fehlt noch. Den Song darf er veröffentlichen
+  (von ihm bestätigt, 23.12.2026).
 - Ruckeln der Gegner ab dem zweiten Rennen (v=114): gemessen behoben, vom Benutzer noch nicht bestätigt.
 - Lenkrakete nur auf Platz 1 (v=115): vom Benutzer noch nicht gefahren.
 - Turbo und Sperre für Platz 1 (v=112): vom Benutzer noch nicht gefahren.
 - Computer-Gegner (v=110): auf dem Server geprüft, zur Schwierigkeit fehlt eine Rückmeldung. Rempler (v=111): vom Benutzer gutgeheissen («Passt so»).
 - Sprungkurs-Ausbau (v=106): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
-- Stand v=115 ist auf dem Server (23.12.2026), mit Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+- Stand v=118 ist auf dem Server (23.12.2026), mit Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
   (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.

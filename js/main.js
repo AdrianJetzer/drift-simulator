@@ -14,6 +14,7 @@
 
   // Symbole für Knöpfe und Power-Ups, 24 × 24, nur Linien in der Schriftfarbe (svg.ic in index.html)
   const ICON = {
+    home: '<path d="M3.500 11.500 12 4l8.500 7.500M6 9.800V20h4.500v-5.500h3V20H18V9.800"/>',
     abort: '<path d="M5 22V3M5 4h13l-3 4.5 3 4.5H5M14.5 16.5l6 6M20.5 16.5l-6 6"/>',
     cam: '<rect x="2.5" y="7" width="13" height="11" rx="2.5"/><path d="m15.5 11 6-3.5v10l-6-3.5"/>',
     sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/>',
@@ -81,7 +82,7 @@
     mode: ADMIN && saved.mode === 'sim' ? 'sim' : 'arcade',
     cam: 'chase',                                  // jedes Spiel beginnt in der Sicht von hinten (Wunsch des Benutzers)
     zoom: saved.zoom || 45,
-    sound: saved.sound !== false,
+    sound: true,                                   // bei jedem Besuch an, auch wenn er letztes Mal aus war (Wunsch des Benutzers)
     volume: typeof saved.volume === 'number' ? saved.volume : 70,
     rumble: saved.rumble !== false,
     marks: saved.marks !== false,
@@ -2662,6 +2663,12 @@
       if (e.code === 'Enter' || e.code === 'Escape') e.target.blur();
       return;
     }
+    if (home.open) {                                // Titelbild: Pfeile wählen, Enter startet
+      if (e.code === 'KeyF') toggleFull();
+      else if (e.code === 'KeyM') toggleSound();
+      else if (!e.repeat && homeKey(e.code)) e.preventDefault();
+      return;
+    }
     if (pickOpen() && (e.repeat || pickKey(e.code))) { e.preventDefault(); return; }
     if (e.code === 'Space') {                       // Rakete
       e.preventDefault();
@@ -2877,6 +2884,7 @@
     bests[ui.track] = lap.best;
     ui.track = i;
     solo.laps = 0; solo.open = false;
+    if (home.open && !follow) homePlay('offline');   // Testfläche vom Titelbild aus
     if (follow) net.remotes.forEach(function (q) { q.snaps.length = 0; q.visible = q.group.visible = q.tag.visible = false; q.target.y = -1e6; });   // ihre alte Lage gilt hier nicht
     else { netClear(); raceOff(); netSend({ t: 'tr', track: i }); }
     track = DS.buildTrack(i, TRACK_WIDTH, 1.5);
@@ -2903,12 +2911,14 @@
   }
   let soundLabel = '';
   function toggleSound() {
+    if (home.open && homeWake()) return;             // der Song wartet noch auf den ersten Klick: starten, nicht ausschalten
     ui.sound = !ui.sound;
     DS.Audio.setEnabled(ui.sound, true);
+    if (home.open) songPlay();
     save();
   }
   function updateSoundButton() {
-    const st = DS.Audio.state();
+    const st = home.open ? (ui.sound ? 'on' : 'off') : DS.Audio.state();
     if (st === soundLabel) return;
     soundLabel = st;
     const b = $('btnSound');
@@ -2972,6 +2982,7 @@
     $('btnCopy').addEventListener('click', copyParams);
     $('btnCam').addEventListener('click', toggleCam);
     $('btnTest').addEventListener('click', function () { setTrack(track.area ? 0 : TEST_TRACK); $('btnTest').blur(); });
+    $('btnHome').addEventListener('click', function () { $('btnHome').blur(); homeOpen(); });
     $('btnAbort').addEventListener('click', function () { raceAbort(); $('btnAbort').blur(); });
     updateTrackButton();
     $('btnPanel').addEventListener('click', togglePanel);
@@ -2992,7 +3003,7 @@
     vol.value = ui.volume; $('volumeOut').textContent = ui.volume + '\u2009%';
     vol.addEventListener('input', function () {
       ui.volume = parseFloat(vol.value); $('volumeOut').textContent = ui.volume + '\u2009%';
-      DS.Audio.setVolume(ui.volume / 100); save();
+      DS.Audio.setVolume(ui.volume / 100); if (home.open) song.volume = songVol(); save();
     });
     $('btnSound').addEventListener('click', toggleSound);
     DS.Audio.setVolume(ui.volume / 100);
@@ -3157,7 +3168,8 @@
     hud.lap.textContent = fmtTime(lap.time);
     raceHud();
     let netText = '–';
-    if (net.url) {
+    if (net.mode === 'offline') netText = 'Offline-Modus';
+    else if (net.url && net.mode) {
       let n = 0;
       net.remotes.forEach(function (r) { if (r.visible && !r.bot) n++; });
       netText = net.state === 'online' ? (n ? (n + 1) + ' Fahrer' : 'allein') : net.state === 'voll' ? 'Strecke voll'
@@ -4130,7 +4142,7 @@
   const NET = { hz: 20, delay: 110, hide: 3000 };
   const NET_COLORS = [0xe63946, 0x2a9df4, 0x2ec27e, 0xf4a300, 0x9b5de5, 0xff6fb5, 0x00c2c7, 0xff7a1a, 0xc7e000, 0x6b7cff,
     0xffffff, 0x8d5a3b];
-  const net = { url: null, ws: null, state: 'aus', id: 0, color: 0, retry: 1, timer: 0, sendAcc: 0, remotes: new Map(), shown: '' };
+  const net = { url: null, mode: '', ws: null, state: 'aus', id: 0, color: 0, retry: 1, timer: 0, sendAcc: 0, remotes: new Map(), shown: '' };
   (function () {
     if (location.protocol === 'file:') return;
     const h = location.hostname;
@@ -4141,10 +4153,11 @@
   const netQa = new THREE.Quaternion(), netQb = new THREE.Quaternion();
 
   function netConnect() {
-    if (!net.url || net.ws) return;
+    if (!net.mode || net.ws || (net.mode === 'online' && !net.url)) return;
     net.state = 'verbinde';
     let ws;
-    try { ws = new WebSocket(net.url); } catch (e) { netRetry(); return; }
+    // Offline-Modus: derselbe Raum wie im Online-Dienst (room.js), er läuft hier im Browser und füllt auf sieben Autos auf
+    try { ws = net.mode === 'offline' ? DS.Room.offline({ fill: 7 }) : new WebSocket(net.url); } catch (e) { netRetry(); return; }
     net.ws = ws;
     ws.onopen = function () { net.retry = 1; net.state = 'online'; netSend({ t: 'hi', name: ui.name, track: ui.track, r: 2 }); };
     ws.onmessage = function (ev) { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } netMessage(m); };
@@ -4152,8 +4165,19 @@
   }
   function netRetry() {
     clearTimeout(net.timer);
+    if (net.retry === 1) flash('Keine Verbindung zu den anderen. Offline fährst du gegen den Computer.');
     net.timer = setTimeout(netConnect, Math.min(30, 2 * net.retry) * 1000);
     net.retry = Math.min(15, net.retry * 2);
+  }
+  function netLeave() {                              // zurück zum Titelbild: abmelden, alles vom Rennen wegräumen
+    const ws = net.ws;
+    clearTimeout(net.timer);
+    net.ws = null; net.mode = ''; net.state = 'aus'; net.retry = 1; net.arrive = 0;
+    if (ws) ws.close();
+    netClear(); raceOff();
+    solo.laps = 0; solo.open = false;
+    resetCar(); clearMines(false);
+    missiles.slice().forEach(function (m) { m.slot.busy = false; m.slot.g.position.y = -500; m.slot.g.scale.setScalar(1); }); missiles.length = 0;
   }
   function netSend(o) { if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(o)); }
 
@@ -4286,7 +4310,7 @@
   /* Ohne Online-Dienst (oder wenn das Rennen voll ist) fährt man allein: Nach drei Runden oder nach «Rennen abbrechen»
    * kommt dieselbe Streckenwahl, nur ohne Uhr. */
   const solo = { laps: 0, open: false, aborted: false };
-  const soloMode = function () { return !race.on && !track.area && net.state !== 'online' && performance.now() > 4000; };
+  const soloMode = function () { return !race.on && !track.area && net.state !== 'online' && !home.open && performance.now() - home.left > 4000; };
   function raceMessage(m) {
     // Auf der Testfläche kann noch eine Meldung vom Rennen unterwegs sein: nicht beachten
     if (track.area || PICK_TRACKS.indexOf(m.k) < 0) return;
@@ -4530,7 +4554,7 @@
 
   // Je Bild: eigene Lage senden (20-mal pro Sekunde), die anderen einblenden
   function netStep(dt) {
-    if (!net.url) return;
+    if (!net.mode) return;
     const now = performance.now();
     net.sendAcc += dt;
     if (net.ws && net.ws.readyState === 1 && net.state === 'online' && !(race.on && race.watch) && net.sendAcc >= 1 / NET.hz) {
@@ -4815,6 +4839,90 @@
     updateSoundButton();
   }
 
+  // ------------------------------------------------------------------ Home (Titelbild)
+  /* Wunsch: «Wenn jemand neu auf die Seite kommt, landet er im Home … Auf dem Home Screen läuft dieser Song. Nur da, nicht im
+   * game. Der Benutzer kann dann wählen Offline-Mode … Online-Mode». Solange das Titelbild offen ist, fährt und zeichnet das
+   * Spiel nichts und ist mit niemandem verbunden. Browser erlauben Musik erst nach einem Klick oder Tastendruck: Lehnt der
+   * Browser sie ab, steht zuerst «Klick oder Taste» da (home.stage 'press'), damit man den Song überhaupt hört. */
+  const home = { open: true, stage: 'wait', focus: 0, left: 0, prev: [] };
+  const HOME_MODES = ['offline', 'online'], SONG_VOL = 0.75, SONG_FADE = 0.9;
+  const song = $('song'), songVol = function () { return clamp(ui.volume / 100, 0, 1) * SONG_VOL; };
+  function homeStage(s) {
+    home.stage = s; $('home').dataset.stage = s;
+    $('homePress').textContent = touch.on ? 'Tippen zum Starten' : 'Klicken oder Taste drücken';
+  }
+  function songPlay() {                              // startet den Song, wenn er darf; true im Versprechen: er läuft
+    if (!home.open || !ui.sound || document.hidden) { song.pause(); return Promise.resolve(false); }
+    song.volume = songVol();
+    const p = song.play();
+    return p ? p.then(function () { if (!home.open || !ui.sound) song.pause(); return true; }, function (e) { return e && e.name === 'NotAllowedError' ? null : false; }) : Promise.resolve(true);
+  }
+  function songStep(dt) {                            // nach dem Start ausblenden (iPhone kennt keine Lautstärke je Seite, dort hört er einfach auf)
+    if (home.open || song.paused) return;
+    home.fade = (home.fade || 0) + dt / SONG_FADE;
+    if (home.fade >= 1) { song.pause(); return; }
+    song.volume = songVol() * (1 - home.fade);
+  }
+  function homeFocus(k) {
+    home.focus = k;
+    HOME_MODES.forEach(function (m, i) { $('home_' + m).classList.toggle('focus', i === k); });
+  }
+  function homeWake() { if (home.stage === 'press') { homeStage('menu'); songPlay(); return true; } return false; }
+  function homeKey(code) {
+    if (/^(Meta|Control|Alt|Shift|Tab)/.test(code)) return false;
+    if (homeWake()) return true;
+    if (/^(ArrowLeft|ArrowUp|KeyA|KeyW)$/.test(code)) homeFocus(0);
+    else if (/^(ArrowRight|ArrowDown|KeyD|KeyS)$/.test(code)) homeFocus(1);
+    else if (/^(Enter|NumpadEnter|Space)$/.test(code)) homePlay(HOME_MODES[home.focus]);
+    else return false;
+    return true;
+  }
+  function homePad() {                               // Controller: Steuerkreuz oder Stick wählt, ✕ startet
+    const g = getPad();
+    if (!g) return;
+    const x = g.axes[0] || 0, y = g.axes[1] || 0, on = function (i) { return !!(g.buttons[i] && g.buttons[i].pressed); };
+    const now = [on(14) || on(12) || x < -0.6 || y < -0.6, on(15) || on(13) || x > 0.6 || y > 0.6, on(0) || on(9)], was = home.prev;
+    home.prev = now;
+    pad.prev[0] = now[2];                            // dasselbe ✕ soll im Spiel nicht noch einmal zählen
+    if (now[2] && was[2] === false) { if (!homeWake()) homePlay(HOME_MODES[home.focus]); }
+    else if (now[0] && !was[0]) homeFocus(0);
+    else if (now[1] && !was[1]) homeFocus(1);
+  }
+  function homePlay(mode) {
+    if (!home.open) return;
+    home.open = false; home.left = performance.now(); home.fade = 0;
+    document.body.classList.remove('home');
+    DS.Audio.setQuiet(false); DS.Audio.unlock();
+    for (const k in keys) keys[k] = false;
+    wantFire = false; cam.snap = true;
+    net.mode = mode; net.retry = 1;
+    if (mode === 'online' && !net.url) flash('Online geht nur über die Webseite');
+    netConnect();
+  }
+  function homeOpen() {
+    if (home.open) return;
+    home.open = true; home.prev = [];
+    netLeave();
+    if (track.area) setTrack(0, true);
+    document.body.classList.add('home');
+    DS.Audio.setQuiet(true);
+    homeStage('menu');
+    song.currentTime = 0; songPlay();
+  }
+  (function () {
+    HOME_MODES.forEach(function (m, i) {
+      const b = $('home_' + m);
+      b.addEventListener('click', function (e) { e.stopPropagation(); b.blur(); homePlay(m); });
+      b.addEventListener('pointerenter', function () { homeFocus(i); });
+    });
+    $('home').addEventListener('click', function () { if (!homeWake() && song.paused) songPlay(); });
+    document.addEventListener('visibilitychange', function () { if (home.open && home.stage === 'menu') songPlay(); else if (document.hidden) song.pause(); });
+    DS.Audio.setQuiet(true);
+    homeFocus(0);
+    songPlay().then(function (ok) { if (home.stage !== 'menu') homeStage(ok === null ? 'press' : 'menu'); });
+    setTimeout(function () { if (home.stage === 'wait') homeStage('menu'); }, 1500);
+  })();
+
   // ------------------------------------------------------------------ Hauptschleife
   let last = performance.now();
   /* Alle Shader schon beim Laden übersetzen (mit und ohne Dunst der Sicht von hinten). Sonst übersetzt die
@@ -4857,6 +4965,11 @@
   }
   function frame(now) {
     if (precompile > 0 && --precompile === 0) { precompileAll(); last = performance.now(); now = last; }
+    if (home.open && !precompile) {                  // Titelbild offen: nichts fahren, nichts zeichnen
+      homePad(); updateSoundButton(); last = now;
+      requestAnimationFrame(frame);
+      return;
+    }
     adaptResolution((now - last) / 1000);
     const fdt = clamp((now - last) / 1000, 0, 0.05);
     last = now;
@@ -4864,6 +4977,7 @@
     else { readInput(now); simulate(fdt * (1 - 0.5 * slowEase())); }
     if (slowmo.t > 0) slowmo.t -= fdt;
     viewLead(true);
+    songStep(fdt);
     updateSound(fdt);
     updateCarView(fdt);
     wreckStep(fdt);
@@ -4891,15 +5005,14 @@
   buildPanel();
   resize();
   resetCar();
-  requestAnimationFrame(frame);
-  netConnect();
+  requestAnimationFrame(frame);                      // verbunden wird erst nach der Wahl auf dem Titelbild (homePlay)
 
   // Für Tests in der Konsole
   DS.app = {
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bump: bump, turbo: turbo, padLocked: padLocked, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bump: bump, turbo: turbo, padLocked: padLocked, bigText: bigText, netConnect: netConnect, home: home, homePlay: homePlay, homeOpen: homeOpen, song: song, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };
