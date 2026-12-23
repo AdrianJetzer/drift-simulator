@@ -15,7 +15,7 @@ const LAPS = 3;
 const NAMES = ['Turbo-Toni', 'Drift-Dora', 'Nitro-Nils', 'Raketen-Rita', 'Kurven-Kurt', 'Blech-Beat', 'Vollgas-Vreni', 'Schleuder-Sepp'];
 const SKILL = [1.0, 0.985, 0.97, 0.955, 0.945, 0.965, 0.98, 0.95];
 const LANE = [-2, 3, -5, 5, 0, -3.5, 2, 4];
-const WRECK_T = 2.2, WRECK_SHIELD = 2.5, SHIELD_T = 8;  // wie WRECK und SHIELD im Spiel
+const WRECK_T = 2.2, WRECK_SHIELD = 2.5, SHIELD_T = 8, TURBO_T = 5, TURBO_SPEED = 0.3;  // wie WRECK, SHIELD und TURBO im Spiel
 const SPARE = 12;                                      // so lange (s) schiessen die Gegner nach einem Treffer nicht auf denselben Menschen
 const PAD_HALF = 2.6;
 
@@ -64,7 +64,7 @@ function create(opt) {                                 // opt: { send(text), lap
   let build = null;
   try { build = loadBuilder(); } catch (e) { console.log('Gegner aus:', e.message); }
   const cache = {}, list = [], shots = [], mines = [], lastHit = new Map();
-  let T = null, pads = [], padTrack = -1, clock = 0, acc = 0, last = 0, mineNo = 1;
+  let T = null, lead = null, first = null, pads = [], padTrack = -1, clock = 0, acc = 0, last = 0, mineNo = 1;
   const near = {};
 
   const out = function (o) { opt.send(JSON.stringify(o)); };
@@ -99,7 +99,7 @@ function create(opt) {                                 // opt: { send(text), lap
   }
   function reset(b, s, n) {
     Object.assign(b, { s: s, n: n, nv: 0, v: 0, z: 0, vz: 0, air: false, beta: 0, pitch: 0, roll: 0, lean: 0, dive: 0, dip: 0, dead: 0, prot: 0, brake: false,
-      item: '', held: 0, cool: rand(1, 5), salvo: 0, salvoT: 0, shield: 0, wait: rand(0.05, 0.45), laps: 0, done: 0, kn: 0, yaw: 0, yv: 0, turn: 0, side: 0, sideT: 0, prog: 0 });
+      item: '', held: 0, cool: rand(1, 5), salvo: 0, salvoT: 0, shield: 0, turbo: 0, wait: rand(0.05, 0.45), laps: 0, done: 0, kn: 0, yaw: 0, yv: 0, turn: 0, side: 0, sideT: 0, prog: 0 });
     if (T) { place(s, n, b.p); b.z = b.p.h; }
   }
   function grid(b, slot) {                             // dieselben Plätze wie raceGrid im Spiel
@@ -109,7 +109,7 @@ function create(opt) {                                 // opt: { send(text), lap
   function crash(b) {                                  // getroffen: Wrack, danach an derselben Stelle weiter
     if (b.dead > 0 || b.prot > 0 || b.done) return false;
     if (b.shield > 0) return false;
-    b.dead = WRECK_T; b.v = 0; b.vz = 0; b.nv = 0; b.item = ''; b.salvo = 0; b.cool = rand(4, 9);
+    b.dead = WRECK_T; b.v = 0; b.vz = 0; b.nv = 0; b.item = ''; b.salvo = 0; b.turbo = 0; b.cool = rand(4, 9);
     return true;
   }
   /* Gerammt (Meldung «bp» vom Spiel): j = Schwungtausch, k = Stoss, beide in der Ebene, spin wie im Spiel.
@@ -158,7 +158,7 @@ function create(opt) {                                 // opt: { send(text), lap
       if (b.dead <= 0) { b.dead = 0; backUp(b, b.s); b.prot = WRECK_SHIELD; }
       return;
     }
-    b.prot = Math.max(0, b.prot - DT); b.shield = Math.max(0, b.shield - DT);
+    b.prot = Math.max(0, b.prot - DT); b.shield = Math.max(0, b.shield - DT); b.turbo = Math.max(0, b.turbo - DT);
     if (b.wait > 0) { b.wait -= DT; return; }
     shoveStep(b);
     if (b.air) {
@@ -183,15 +183,15 @@ function create(opt) {                                 // opt: { send(text), lap
     } else {
       // Tempo: Krümmung, Können, und ein leichtes Gummiband zum besten Menschen
       const band = best === null ? 0 : clamp((best - b.prog) * 0.5, -0.06, 0.05);
-      const f = b.skill * (1 + band), vmax = 48.6 * Math.min(1.02, f);
-      let want = Math.min(vmax, T.vt[i] * f);
+      const tb = b.turbo > 0, f = b.skill * (1 + band) * (tb ? 1.04 : 1), vmax = 48.6 * Math.min(1.02, b.skill * (1 + band)) * (tb ? 1 + TURBO_SPEED : 1);
+      let want = Math.min(vmax, T.vt[i] >= 59.9 ? 99 : T.vt[i] * f);
       if (b.done) want = 0;
       // Verkehr: andere Autos vor uns umfahren, nicht hineinfahren
       let nt = b.lane * 0.5;
       const kA = T.k[(i + Math.round(b.v * 0.7 / T.ds)) % T.N];
       nt += clamp(kA * 260, -5, 5);                    // Kurveninnenseite
       const free = !T.jumpy[i];
-      if (free && !b.item && b.cool <= 0) for (const q of pads) {
+      if (free && !b.item && b.cool <= 0 && b !== lead) for (const q of pads) {
         const d = ahead(b.s, q.s);
         if (d < 70 && Math.abs(q.n - b.n) < 2 + d * 0.16) { nt = q.n; break; }
       }
@@ -213,7 +213,7 @@ function create(opt) {                                 // opt: { send(text), lap
       b.nv += (nvT - b.nv) * Math.min(1, 5 * DT);
       b.n = clamp(b.n + b.nv * DT, -9.2, 9.2);
       const v0 = b.v;
-      if (b.v < want) b.v = Math.min(want, b.v + (b.turn ? 0 : 13.7) * Math.max(0.03, 1 - Math.pow(b.v / vmax, 3)) * DT);
+      if (b.v < want) b.v = Math.min(want, b.v + (b.turn ? 0 : tb ? 26 : 13.7) * Math.max(0.03, 1 - Math.pow(b.v / vmax, 3)) * DT);
       else b.v = Math.max(want, b.v - (b.done ? 11 : 19) * DT);
       b.brake = b.v < v0 - 5 * DT;
       b.s += b.v * DT / clamp(1 - b.n * T.k[i], 0.6, 1.4);
@@ -250,11 +250,11 @@ function create(opt) {                                 // opt: { send(text), lap
       return;
     }
     if (!b.item) {
-      if (b.cool > 0 || b.air) return;
+      if (b.cool > 0 || b.air || b === lead) return;   // wer führt, bekommt nichts (wie padLocked im Spiel)
       for (const q of pads) {
         let d = ahead(b.s, q.s); if (d > T.L / 2) d -= T.L;
         if (Math.abs(d) < PAD_HALF && Math.abs(q.n - b.n) < PAD_HALF) {
-          b.item = ['rocket', 'shield', 'homing', 'mine'][Math.floor(Math.random() * 4)]; b.held = 0; b.delay = rand(1, 3); b.patience = rand(6, 14);
+          b.item = ['rocket', 'shield', 'homing', 'mine', 'turbo'][Math.floor(Math.random() * 5)]; b.held = 0; b.delay = rand(1, 3); b.patience = rand(6, 14);
           return;
         }
       }
@@ -271,7 +271,11 @@ function create(opt) {                                 // opt: { send(text), lap
     }
     const spent = function () { b.item = ''; b.cool = rand(7, 14); };
     if (b.item === 'shield') { if (b.held > b.patience * 0.6 || back < 25) { b.shield = SHIELD_T; spent(); } }
-    else if (b.item === 'mine') {
+    else if (b.item === 'turbo') {                   // auf einem schnellen Stück zünden
+      let fast = !b.air;
+      for (let q = 0; q < 70 && fast; q += 5) if (T.vt[(b.p.i + q) % T.N] < 46) fast = false;
+      if (fast || b.held > 20) { b.turbo = TURBO_T; spent(); }
+    } else if (b.item === 'mine') {
       if (b.air || T.jumpy[b.p.i]) return;
       if ((back > 5 && back < 40) || b.held > b.patience) { b.salvo = 3; b.salvoT = 0; b.aim = 'mine'; spent(); }
     } else if (b.item === 'rocket') {
@@ -280,7 +284,8 @@ function create(opt) {                                 // opt: { send(text), lap
         if (Math.abs(err) < 0.09) { b.salvo = 3; b.salvoT = 0; b.aim = 'rocket'; spent(); }
       } else if (b.held > 25) spent();
     } else if (b.item === 'homing') {
-      if (front && !spared(front) && fd > 25 && fd < 450 && !b.air) {
+      // Jagt nur den Ersten. Nie zwei zugleich, sonst träfe die zweite ihn gleich nach dem Neustart
+      if (first && first.id !== b.id && first.alive && !spared(first) && ahead(b.s, first.s) > 25 && !b.air && !shots.some(function (m) { return m.homing; })) {
         const h = { homing: true, b: b, s: b.s + 3, n: b.n, z: b.z + 0.78, v: b.v + 10, dist: 0, t: 0 };
         shots.push(h); fx(b, 'h', [r3(((h.s % T.L) + T.L) % T.L), r3(h.n), r3(h.z), r3(h.v)]); spent();
       } else if (b.held > 25) spent();
@@ -312,7 +317,7 @@ function create(opt) {                                 // opt: { send(text), lap
         m.v = Math.min(100, m.v + 55 * DT); m.s += m.v * DT; m.dist += m.v * DT;
         let best = null, bd = 1e9;
         for (const o of cars) {
-          if (!o.alive || (o.id === m.b.id && m.dist < 80)) continue;
+          if (o !== first || !o.alive || (o.id === m.b.id && m.dist < 80)) continue;
           let d = ahead(m.s, o.s); if (d > T.L - 12) d -= T.L;
           if (d < bd) { bd = d; best = o; }
         }
@@ -320,9 +325,9 @@ function create(opt) {                                 // opt: { send(text), lap
           m.n += clamp(best.n - m.n, -(bd < 40 ? 30 : 7) * DT, (bd < 40 ? 30 : 7) * DT);
           const p = place(m.s, m.n, m.p || (m.p = {}));
           m.x = p.x; m.y = p.y; m.z = p.gap ? m.z : p.h + 0.6;
-          if (bd < 2.2 && Math.abs(best.n - m.n) < 2) { if (best.id !== m.b.id) hitCar(m, best); gone = true; }
+          if (bd < 2.2 && Math.abs(best.n - m.n) < 2) { hitCar(m, best); gone = true; }
         }
-        if (m.t > 45) gone = true;
+        if (m.t > 90) gone = true;                   // wie HOM.life im Spiel
       } else {
         if (m.t > 0.28) m.v = Math.min(115, m.v + 75 * DT);
         const c = Math.cos(m.dir), s = Math.sin(m.dir);
@@ -369,17 +374,20 @@ function create(opt) {                                 // opt: { send(text), lap
     const steer = clamp(-b.beta * 0.7 + T.k[b.p.i] * 2.6, -0.5, 0.5);
     out({ t: 's', i: b.id, d: [Math.round(clock), r3(b.p.x), r3(b.z), r3(-b.p.y), r3(x * cx + w * sx), r3(y * cx + z * sx), r3(z * cx - y * sx), r3(w * cx - x * sx),
       r3(-b.dip), r3(b.lean), r3(b.dive), r3(steer), r3(b.v),
-      (b.brake ? 1 : 0) | (b.dead > 0 ? 2 : 0) | (b.prot > 0 ? 4 : 0) | (b.shield > 0 ? 8 : 0) | (b.done ? 16 : 0), r3(b.prog)] });
+      (b.brake ? 1 : 0) | (b.dead > 0 ? 2 : 0) | (b.prot > 0 ? 4 : 0) | (b.shield > 0 ? 8 : 0) | (b.done ? 16 : 0) | (b.turbo > 0 ? 32 : 0), r3(b.prog)] });
   }
 
   /* Rund 20-mal je Sekunde. phase wie im Rennen, humans: [{ id, d: letzte Lage, at: Zeit davon }] */
   function step(now, phase, humans) {
-    const dt = last ? Math.min(0.25, (now - last) / 1000) : 0;
+    const real = last ? Math.max(0, now - last) : 0, dt = Math.min(0.25, real / 1000);
     last = now;
-    if (!T || !list.length || (phase !== 'count' && phase !== 'race')) return;
+    /* Die Uhr in den Meldungen muss immer weiterlaufen, auch in der Pause zwischen zwei Rennen und nach einem Aussetzer. Stand sie
+     * still, hielt das Spiel ab dem zweiten Rennen jede Meldung für verspätet und die Gegner ruckelten. */
+    if (!T || !list.length || (phase !== 'count' && phase !== 'race')) { clock += real; return; }
+    clock += real - dt * 1000;
     acc += dt;
     const cars = [];
-    let best = null;
+    let best = null, topHuman = -1;
     humans.forEach(function (h) {
       if (!h.d || now - h.at > 1000) return;
       const x = h.d[1], y = -h.d[3], z = h.d[2], fl = h.d[13] | 0;
@@ -387,16 +395,23 @@ function create(opt) {                                 // opt: { send(text), lap
       const i = near.idx;
       cars.push({ id: h.id, human: true, s: i * T.ds + (x - T.t.px[i]) * T.t.tx[i] + (y - T.t.py[i]) * T.t.ty[i], n: -(x - T.t.px[i]) * T.t.ty[i] + (y - T.t.py[i]) * T.t.tx[i],
         x: x, y: y, z: z, v: Math.max(0, h.d[12]), alive: !(fl & 22) });
+      cars[cars.length - 1].prog = h.d[14]; cars[cars.length - 1].done = (fl & 16) > 0;
+      topHuman = Math.max(topHuman, h.d[14]);
       if (!(fl & 16) && (best === null || h.d[14] > best)) best = h.d[14];
     });
     const mine = list.map(function (b) { const o = { id: b.id, human: false, bot: b }; cars.push(o); return o; });
     const sync = function () {
-      mine.forEach(function (o) { const b = o.bot; o.s = b.s; o.n = b.n; o.x = b.p.x; o.y = b.p.y; o.z = b.z; o.v = b.v; o.alive = !(b.dead > 0 || b.prot > 0 || b.done); });
+      mine.forEach(function (o) { const b = o.bot; o.s = b.s; o.n = b.n; o.x = b.p.x; o.y = b.p.y; o.z = b.z; o.v = b.v; o.alive = !(b.dead > 0 || b.prot > 0 || b.done); o.prog = b.prog; o.done = !!b.done; });
+      first = null;                                  // Ziel der Lenkrakete: wer führt von denen, die noch fahren (wie homingLead im Spiel)
+      cars.forEach(function (o) { if (!o.done && (!first || o.prog > first.prog)) first = o; });
     };
     while (acc >= DT) {
       acc -= DT; clock += DT * 1000;
       if (phase !== 'race') continue;
       sync();
+      lead = null;                                   // wer führt: ein Gegner, oder null, wenn es ein Mensch ist
+      let top = topHuman;
+      list.forEach(function (b) { if (b.prog > top) { top = b.prog; lead = b; } });
       list.forEach(function (b) { const ghost = b.dead > 0; drive(b, ghost ? [] : cars.filter(function (o) { return o.human ? o.alive : !(o.bot.dead > 0 || o.bot.done); }), best); items(b, cars); });
       sync();
       fly(cars);

@@ -25,6 +25,8 @@
     homing: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.200" fill="currentColor"/>',
     shield: '<path d="M12 2.500 20 5.500v6c0 5-3.400 8.500-8 10-4.600-1.500-8-5-8-10v-6zM8.500 12l2.500 2.500 4.500-5"/>',
     mine: '<circle cx="12" cy="13" r="6"/><circle cx="12" cy="13" r="1.800" fill="currentColor"/><path d="M12 7V3M6.500 9 4 6.500M17.500 9 20 6.500M6 14H2.500M18 14h3.500M8 17.800 6 20.500M16 17.800l2 2.700"/>',
+    turbo: '<path d="M13.500 2 4.500 13.500H11L9.500 22l9.500-12H12.500z" fill="currentColor"/>',
+    lock: '<rect x="5" y="10.500" width="14" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3M12 14.500v2"/>',
     none: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.7.400-1.100.8-1.100 1.600M12 16.300v.1"/>'
   };
   function setIcon(el, name) {                       // ersetzt nur das Symbol, anderes im Element (Zähler) bleibt
@@ -1025,14 +1027,14 @@
   const rV = new THREE.Vector3(), rT = new THREE.Vector3(), rU = new THREE.Vector3();
   /* Spiegelbild für das Wasser rendern, nur wenn die Furt in der Nähe ist */
   const waterFrustum = new THREE.Frustum(), waterPV = new THREE.Matrix4();
-  function renderWater(dt) {
+  function renderWater(dt, always) {                 // always: auch ausser Sicht, zum Vorwärmen
     if (!fordMesh) return;
     waterU.uTime.value += dt;
-    if (camera.position.distanceTo(fordC) > 450) return;
+    if (!always && camera.position.distanceTo(fordC) > 450) return;
     camera.updateMatrixWorld();
     waterPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     waterFrustum.setFromProjectionMatrix(waterPV);
-    if (!waterFrustum.intersectsObject(fordMesh)) return;   // Furt nicht im Bild: keine Spiegelung rechnen
+    if (!always && !waterFrustum.intersectsObject(fordMesh)) return;   // Furt nicht im Bild: keine Spiegelung rechnen
     const W = track.fordLevel;
     camera.updateMatrixWorld();
     mirrorCam.copy(camera);
@@ -1448,12 +1450,15 @@
       g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
       return new THREE.CanvasTexture(c);
     })();
+    /* Die Lichter selbst hängen in einer eigenen, immer sichtbaren Gruppe (lampStep führt sie nach). Verschwänden sie mit dem Auto
+     * (Wrack, Blinken, Zuschauen), änderte sich die Zahl der Lichter und die Grafikkarte baute alle Shader neu: ein starker Ruck. */
+    view.beams = new THREE.Group(); scene.add(view.beams);
     view.lights = [];
     [1, -1].forEach(function (s) {
       const L = new THREE.SpotLight(0xfff0d2, 190, 80, 0.36, 0.55, 2);
       L.position.set(2.0, 0.68, 0.62 * s);
       L.target.position.set(17, -0.4, 1.9 * s);
-      group.add(L); group.add(L.target);
+      view.beams.add(L); view.beams.add(L.target);
       // Leuchten: Fläche, die nach vorn schaut, von hinten und von oben unsichtbar
       const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ map: glowTex,
         blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
@@ -1686,8 +1691,11 @@
     const now = performance.now();
     if (now - noAmmoT > 1500) { noAmmoT = now; flash('Kein Power-Up – über eine blinkende Platte fahren'); }
   }
+  // Wunsch: «der Player an der Position 1 kann keine PowerUps aufnehmen». Nur im Rennen gegen andere, sonst gäbe es allein nie eines.
+  const padLocked = function () { return race.on && race.phase === 'race' && !race.watch && !race.done && race.pos === 1 && race.of > 1; };
   function updatePads(dt) {
     padT += dt;
+    const locked = padLocked();
     for (let n = 0; n < pads.length; n++) {
       const p = pads[n];
       if (p.off > 0) {                              // erloschen, nach 1 s wieder aktiv
@@ -1699,17 +1707,24 @@
       // Aufsammeln: Auto über der Platte, am Boden
       const dx = car.x - p.x, dy = car.y - p.y, al = dx * p.ux + dy * p.uy, la = -dx * p.uy + dy * p.ux;
       if (!car.air && !car.loop && !raceOut() && Math.abs(al) < PAD.half + 1.7 && Math.abs(la) < PAD.half + 0.8 && Math.abs(car.z - p.h) < 1.2) {
-        if (ammo > 0 || shield.held || homing.held || mineItem.held || mineItem.queue > 0) {  // Platz besetzt: erst das Power-Up benutzen
+        if (locked) {
+          const now = performance.now();
+          if (now - noAmmoT > 2500) { noAmmoT = now; flash('Platz 1: keine Power-Ups'); }
+          p.topM.color.setRGB(0.16, 0.16, 0.18); p.glowM.opacity = 0;
+          continue;
+        }
+        if (ammo > 0 || shield.held || homing.held || turbo.held || mineItem.held || mineItem.queue > 0) {  // Platz besetzt: erst das Power-Up benutzen
           const now = performance.now();
           if (now - noAmmoT > 2500) { noAmmoT = now; flash(shield.held ? 'Erst das Schild einschalten' : homing.held ? 'Erst die Lenkrakete abfeuern'
-            : mineItem.held ? 'Erst die Minen abwerfen' : 'Erst alle Raketen abfeuern'); }
+            : turbo.held ? 'Erst den Turbo zünden' : mineItem.held ? 'Erst die Minen abwerfen' : 'Erst alle Raketen abfeuern'); }
           continue;
         }
         p.off = PAD.off;
-        const pick = Math.random();                 // je ein Viertel
-        if (pick < 0.25) { ammo = PAD.give; flash('+' + PAD.give + ' Raketen'); }
-        else if (pick < 0.5) { shield.held = true; flash('Schild! Mit Leertaste einschalten'); }
-        else if (pick < 0.75) { homing.held = true; flash('Lenkrakete! Sie jagt das nächste Auto vor dir'); }
+        const pick = Math.random();                 // je ein Fünftel
+        if (pick < 0.2) { ammo = PAD.give; flash('+' + PAD.give + ' Raketen'); }
+        else if (pick < 0.4) { shield.held = true; flash('Schild! Mit Leertaste einschalten'); }
+        else if (pick < 0.6) { homing.held = true; flash('Lenkrakete! Sie jagt immer Platz 1'); }
+        else if (pick < 0.8) { turbo.held = true; flash('TURBO! Mit Leertaste zünden'); }
         else { mineItem.held = true; flash('Minen! Mit Leertaste hinten abwerfen'); }
         DS.Audio.pickup();
         wallHit = Math.max(wallHit, 2.5);
@@ -1722,6 +1737,7 @@
         }
         continue;
       }
+      if (locked) { p.topM.color.setRGB(0.16, 0.16, 0.18); p.glowM.opacity = 0; continue; }   // ich führe: die Platten sind für mich aus
       // farbig blinken: Farbe läuft durch, kurze helle Pulse
       const hue = (padT * 0.35 + p.k * 0.1) % 1, pulse = Math.sin(padT * 8 + p.k * 1.7) > -0.2 ? 1 : 0.35;
       p.pop = Math.max(0, p.pop - dt * 2.5);
@@ -2135,8 +2151,8 @@
   /* Wunsch: «cruise missile, sie geht nach vorne, und verfolgt das nächste Auto und zerstört es. Die Missile fährt also die
    * Strecke ab (schneller als die Autos) … wenn man alleine fährt, dann zerstört man so sich selber».
    * Sie fliegt entlang der Strecke (Weg s, seitlich n, 60 cm über der Fahrbahn, auch über Rampen und in der Steilwand),
-   * mit HOM.speed. Ziel ist das nächste Auto vor ihr auf der Strecke, auch das eigene, sobald sie HOM.arm Meter weit
-   * geflogen ist. Liegt das Ziel bis HOM.track Meter vor ihr, rückt sie seitlich auf seine Spur, ab HOM.near Meter fliegt sie
+   * mit HOM.speed. Im Rennen ist das Ziel immer, wer gerade führt (homingLead, Wunsch: «ab sofort jagt sie immer nur den ersten
+   * im Feld»), den anderen weicht sie aus. Allein ist es das eigene Auto, sobald sie HOM.arm Meter weit geflogen ist. Liegt das Ziel bis HOM.track Meter vor ihr, rückt sie seitlich auf seine Spur, ab HOM.near Meter fliegt sie
    * direkt darauf zu. Treffer entscheidet wie bei der Rakete der Schütze, ein Schild wehrt sie ab. Nach HOM.life Sekunden
    * explodiert sie von selbst. */
   const HOM = { speed: 100, accel: 55, arm: 80, track: 220, near: 40, life: 90, hit: 2.0 };
@@ -2158,6 +2174,12 @@
   function fireHoming() {
     const slot = missilePool.find(function (p) { return !p.busy; });
     if (!slot) return false;
+    const first = homingLead(), aim = first === null || first === 'me' ? null : net.remotes.get(first);
+    if (first === 'me') {                            // sonst träfe sie nach einer Runde mich selbst
+      fireCool = 0.25;
+      if (performance.now() - noAmmoT > 1500) { noAmmoT = performance.now(); flash('Du führst: Die Lenkrakete jagt nur Platz 1'); }
+      return false;
+    }
     homing.held = false;
     track.nearest(car.x, car.y, hNear, car.z);
     const c = Math.cos(car.psi), s = Math.sin(car.psi), vf = Math.max(0, car.vx * c + car.vy * s);
@@ -2172,7 +2194,7 @@
     susp.pv += 0.5; susp.hv -= 0.4;
     wallHit = Math.max(wallHit, 3); addShake(0.08);
     DS.Audio.launch(1);
-    flash('Lenkrakete los!');
+    flash(aim ? 'Lenkrakete jagt ' + cpuName(aim.name, aim.bot) + '!' : 'Lenkrakete los!');
     netSend({ t: 'fx', k: 'h', d: [r3(m.s), r3(m.n), r3(m.z), r3(m.v)] });
     return true;
   }
@@ -2188,17 +2210,36 @@
     if (dist < 200) DS.Audio.launch(clamp(1 - dist / 200, 0.1, 1) * 0.8);
   }
   // Ein Schritt: Ziel suchen, fliegen, Treffer prüfen. Gibt true zurück, wenn sie explodiert.
+  /* Wer führt von denen, die noch fahren? 'me', die Nummer eines anderen, oder null (kein Rennen oder kein Gegner: dann zählt jedes
+   * Auto). Ein Wrack bleibt Erster, die Rakete fliegt dann weiter, bis er wieder da ist. */
+  function homingLead() {
+    if (!race.on || race.phase !== 'race') return null;
+    let best = null, top = -1, others = 0;
+    net.remotes.forEach(function (r) {
+      if (!r.visible || r.done) return;
+      others++;
+      if (r.prog > top) { top = r.prog; best = r.id; }
+    });
+    if (!race.watch && !race.done && (others || race.of > 1) && myProg() >= top) best = 'me';
+    return best;
+  }
   function homingStep(m, dt) {
     const N = track.N, ds = track.ds, L = N * ds;
     m.v = Math.min(HOM.speed, m.v + HOM.accel * dt);
     m.dist += m.v * dt;
     const armed = m.dist > HOM.arm;
     // Ziel: das nächste Auto vor der Rakete auf der Strecke (kurz hinter ihr zählt auch, sonst verliert sie es beim Treffen)
-    let best = null, bd = 1e9;
+    let best = null, bd = 1e9, dodge = null;
+    const first = homingLead();
     const consider = function (x, y, z, who, r) {
       track.nearest(x, y, hNear, z);
       let d = hNear.idx * ds - m.s;
       d = ((d % L) + L) % L; if (d > L - 12) d -= L;
+      if (first !== null && who !== first) {         // nicht der Erste: seitlich vorbei statt hindurch
+        const lat = latAt(hNear.idx, x, y);
+        if (d > -4 && d < 50 && Math.abs(lat - m.n) < 2.6) dodge = lat + (lat > 5 ? -3 : lat < -5 || m.n > lat ? 3 : -3);
+        return;
+      }
       if (d < bd) { bd = d; best = { x: x, y: y, z: z, who: who, r: r, lat: latAt(hNear.idx, x, y), d: d }; }
     };
     const meOwner = !m.remote;
@@ -2219,7 +2260,7 @@
     } else {                                             // sonst der Strecke entlang, seitlich auf die Spur des Ziels
       m.s += m.v * dt;
       const want = best && bd < HOM.track ? clamp(best.lat, -9, 9) : m.n * Math.exp(-dt * 0.3);
-      m.n += clamp(want - m.n, -7 * dt, 7 * dt);
+      if (dodge !== null) m.n += clamp(dodge - m.n, -11 * dt, 11 * dt); else m.n += clamp(want - m.n, -7 * dt, 7 * dt);
       m.dir = homingPlace(m);
       m.z += (m.hRoad + 0.6 - m.z) * Math.min(1, dt * 14);
     }
@@ -2571,7 +2612,7 @@
     }
     camMix.last.copy(camT);
     camera.up.copy(camU); camera.position.copy(camP); camera.lookAt(camT);
-    camera.fov = 58 + 12 * cam.pull;
+    camera.fov = 58 + 12 * cam.pull + 13 * turbo.mix;
     camera.near = 0.8; camera.far = 1600;
     camera.updateProjectionMatrix();
     if (scene.fog !== chaseFog) { scene.fog = chaseFog; scene.background = SKY; smoke.setScale(0.5); }    // Rauch kleiner, sonst verdeckt er das Auto
@@ -2813,7 +2854,7 @@
   function resetCar() {
     placeCarFree(4, 1);
     ammo = 0;                                       // Raketen gibt es erst auf den Platten
-    wreck.t = 0; wreck.shield = 0; shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0;
+    wreck.t = 0; wreck.shield = 0; shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0; turboClear();
     clearMines(true);
     missiles.filter(function (m) { return !m.remote; }).forEach(function (m) {   // eigene Raketen weg, auch die Lenkrakete
       m.slot.busy = false; m.slot.g.position.y = -500; m.slot.g.scale.setScalar(1); missiles.splice(missiles.indexOf(m), 1);
@@ -2844,7 +2885,7 @@
     skid.clear(); smoke.clear(); sparks.clear(); splash.clear(); spray.clear(); foam.clear(); drops.clear(); mist.clear(); mudDrops.clear();
     mudClumps.clear(); mudMist.clear();
     missiles.slice().forEach(function (m) { m.slot.busy = false; m.slot.g.position.y = -500; }); missiles.length = 0;
-    ammo = 0; padSparks.clear(); shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0;
+    ammo = 0; padSparks.clear(); shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0; turboClear();
     clearMines(false);
     boomFx.forEach(function (f) { f.clear(); });
     for (let k = 0; k < SCORCH_MAX; k++) scorch.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0));
@@ -3123,14 +3164,14 @@
         : net.state === 'verbinde' ? 'verbinde …' : 'offline';
     }
     if (net.shown !== netText) { net.shown = netText; hud.net.textContent = netText; $('netOut').textContent = netText; }
-    const itemText = ammo > 0 ? ammo + (ammo === 1 ? ' Rakete' : ' Raketen') : homing.held ? 'Lenkrakete' : mineItem.held ? '3 Minen' : mineItem.queue > 0 ? mineItem.queue + (mineItem.queue === 1 ? ' Mine' : ' Minen') : shield.held ? 'Schild' : shield.on > 0 ? 'Schild an ' + Math.ceil(shield.on) + ' s' : '–';
+    const itemText = ammo > 0 ? ammo + (ammo === 1 ? ' Rakete' : ' Raketen') : homing.held ? 'Lenkrakete' : mineItem.held ? '3 Minen' : mineItem.queue > 0 ? mineItem.queue + (mineItem.queue === 1 ? ' Mine' : ' Minen') : turbo.held ? 'Turbo' : turbo.on > 0 ? 'Turbo ' + Math.ceil(turbo.on) + ' s' : shield.held ? 'Schild' : shield.on > 0 ? 'Schild an ' + Math.ceil(shield.on) + ' s' : '–';
     const mines3 = mineItem.held ? 3 : mineItem.queue;
-    const icon = ammo > 0 ? 'rocket' : homing.held ? 'homing' : mines3 > 0 ? 'mine' : shield.held || shield.on > 0 ? 'shield' : 'none';
-    stripHud(icon, ammo > 0 ? '×' + ammo : icon === 'mine' ? '×' + mines3 : icon === 'shield' && !shield.held ? Math.ceil(shield.on) + ' s' : '');
+    const icon = ammo > 0 ? 'rocket' : homing.held ? 'homing' : mines3 > 0 ? 'mine' : turbo.held || turbo.on > 0 ? 'turbo' : shield.held || shield.on > 0 ? 'shield' : 'none';
+    stripHud(icon === 'none' && padLocked() ? 'lock' : icon, icon === 'turbo' ? (turbo.held ? '' : Math.ceil(turbo.on) + ' s') : ammo > 0 ? '×' + ammo : icon === 'mine' ? '×' + mines3 : icon === 'shield' && !shield.held ? Math.ceil(shield.on) + ' s' : '');
     if (hud.ammoShown !== itemText || hud.ammoGot) {
-      hud.ammo.textContent = itemText; hud.ammo.classList.toggle('has', ammo > 0 || shield.held || shield.on > 0 || homing.held || mineItem.held);
+      hud.ammo.textContent = itemText; hud.ammo.classList.toggle('has', ammo > 0 || shield.held || shield.on > 0 || homing.held || turbo.held || turbo.on > 0 || mineItem.held);
       setIcon($('tItem'), icon);
-      $('tItem').classList.toggle('has', ammo > 0 || shield.held || homing.held || mineItem.held);
+      $('tItem').classList.toggle('has', ammo > 0 || shield.held || homing.held || turbo.held || mineItem.held);
       if (hud.ammoGot) { hud.ammo.classList.remove('got'); strip.item.classList.remove('got'); void strip.item.offsetWidth; hud.ammo.classList.add('got'); strip.item.classList.add('got'); hud.ammoGot = false; }
       hud.ammoShown = itemText;
     }
@@ -3540,7 +3581,10 @@
     if (car.loop) { loopStep(DT); return; }
     stepX = car.x; stepY = car.y;
     if (car.air) flyStep(DT);
-    else if (ui.mode === 'sim') DS.Physics.step(car, P, input, DT, 1, 1);
+    else if (ui.mode === 'sim') {
+      DS.Physics.step(car, P, input, DT, 1, 1);
+      if (turbo.mix > 0 && car.speed > 1) { const q = 7 * turbo.mix * input.throttle * DT; car.vx += Math.cos(car.psi) * q; car.vy += Math.sin(car.psi) * q; }
+    }
     else DS.Arcade.step(car, P, input, DT, 1);
     if ((car.mud > 0 || car.ford > 0 || car.gravel > 0 || car.puddle > 0) && !car.air) mudDrag(DT);
     collideWalls();
@@ -3948,6 +3992,7 @@
    * ist der Platz wieder frei. Es hält SHIELD.time Sekunden und wehrt in dieser Zeit jede Rakete ab, die letzten
    * SHIELD.warn Sekunden flackert es. Online sehen es alle (Merker 8), und der Schütze meldet dann keinen Treffer. */
   const SHIELD = { time: 8, warn: 1.5 };
+  const TURBO = { time: 5, speed: 0.3 }, turbo = { held: false, on: 0, mix: 0 };
   const shield = { held: false, on: 0 };
   // Bild: eine leuchtende Hülle direkt auf der Karosserie (dieselben Formen, 3 cm aufgeblasen, eigener Shader, additiv),
   // dazu ein blauer Schein am Boden. Wunsch des Benutzers: «ich will ein blau glühendes Auto, der Schild muss auf die
@@ -3984,6 +4029,7 @@
     shell.traverse(function (n) {
       if (n.isMesh) { n.material = mat; n.castShadow = false; n.receiveShadow = false; n.renderOrder = 6; n.layers.set(1); }
     });
+    shell.visible = false; mat.shell = shell;          // nur zeichnen, wenn sie leuchtet (50 000 Dreiecke je Auto)
     target.add(shell);
     return shell;
   }
@@ -3995,12 +4041,53 @@
   }
   const shieldMat = makeShieldMat(), shieldGlow = makeGroundGlow();
   carView.group.add(shieldGlow);
-  function attachShell() {                           // die Hülle ist immer da (unsichtbar über uAlpha)
+  // ------------------------------------------------------------------ Turbo (Power-Up)
+  /* Wunsch: «neues Power-Up: TURBO, man fährt für 5 Sekunden Schneller». Mehr Höchsttempo (TURBO.speed) und Schub, Flammen aus
+   * allen vier Endrohren, weiteres Bild. turbo.mix (0..1) blendet alles weich ein und aus. Andere sehen es am Merker 32. */
+  function makeFlames() {
+    const g = new THREE.Group();
+    [[0.12, 2.3, 0xff7a1e, 0.8], [0.06, 1.3, 0xbfe0ff, 0.95]].forEach(function (q) {
+      const geo = new THREE.ConeGeometry(q[0], q[1], 12, 1, true).rotateZ(Math.PI / 2).translate(-q[1] / 2, 0, 0);
+      const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: q[2], transparent: true, opacity: q[3], blending: THREE.AdditiveBlending, depthWrite: false }), 4);
+      m.layers.set(1); m.frustumCulled = false; g.add(m);
+    });
+    g.visible = false;
+    return g;
+  }
+  const flameMat = new THREE.Matrix4();
+  function setFlames(g, a) {                          // a = 0..1, jedes Rohr flackert für sich
+    g.visible = a > 0.02;
+    if (!g.visible) return;
+    g.children.forEach(function (m) {
+      for (let k = 0; k < 4; k++) {
+        const len = a * (0.7 + Math.random() * 0.6), w = 0.6 + 0.5 * a;
+        flameMat.makeScale(len, w, w).setPosition(-2.22, 0.306, [-0.205, -0.068, 0.068, 0.205][k]);
+        m.setMatrixAt(k, flameMat);
+      }
+      m.instanceMatrix.needsUpdate = true;
+    });
+  }
+  const myFlames = makeFlames();
+  function turboClear() { turbo.held = false; turbo.on = turbo.mix = 0; car.turbo = 0; }
+  function turboStep(dt) {
+    if (turbo.on > 0) { turbo.on = Math.max(0, turbo.on - dt); if (turbo.on === 0) hud.ammoGot = true; }
+    const to = turbo.on > 0 ? 1 : 0;
+    turbo.mix += clamp(to - turbo.mix, -dt / 0.7, dt / 0.2);
+    car.turbo = TURBO.speed * turbo.mix;
+    setFlames(myFlames, carView.group.visible ? turbo.mix : 0);
+    if (turbo.on > 0 && Math.random() < dt * 60) {
+      const c = Math.cos(car.psi), s = Math.sin(car.psi);
+      embers.emit(car.x - c * 2.4, car.y - s * 2.4, car.z + 0.35, car.vx * 0.6 + (Math.random() - 0.5) * 3, car.vy * 0.6 + (Math.random() - 0.5) * 3, 0.5 + Math.random() * 2, 0.02, 0.4, 0.9);
+    }
+  }
+  function attachShell() {
+    carView.body.add(myFlames);                           // die Hülle ist immer da (unsichtbar über uAlpha)
     const made = carView.made;
     made.ready.then(function () { if (carView.made === made) addGlowShell(carView.body, made.body, shieldMat); });
   }
   attachShell();
   function shieldStep(dt) {
+    turboStep(dt);
     const u = shieldMat.uniforms;
     u.uTime.value += dt;
     if (shield.on > 0) {
@@ -4011,6 +4098,7 @@
     u.uAlpha.value = shield.on > 0 ? fadeIn * (shield.on < SHIELD.warn ? (Math.sin(shield.on * 28) > 0 ? 1 : 0.2) : 1) : 0;
     u.uHit.value = Math.max(0, u.uHit.value - dt * 2.5);
     shieldGlow.visible = u.uAlpha.value + u.uHit.value > 0.002;
+    if (shieldMat.shell) shieldMat.shell.visible = shieldGlow.visible;
     shieldGlow.material.opacity = Math.min(1, 0.9 * u.uAlpha.value + u.uHit.value);
   }
   function useItem() {                             // Leertaste oder □
@@ -4018,6 +4106,11 @@
     if (homing.held) { if (fireCool <= 0 && !car.loop) fireHoming(); return; }
     if (mineItem.held) { if (!car.loop) dropMines(); return; }
     if (mineItem.queue > 0) return;                 // Minen fallen noch
+    if (turbo.held) {
+      turbo.held = false; turbo.on = TURBO.time;
+      DS.Audio.launch(0.6); flash('TURBO!'); hud.ammoGot = true; addShake(0.12, 24, 5); susp.pv += 0.7; wallHit = Math.max(wallHit, 5);
+      return;
+    }
     if (shield.held) {
       shield.held = false; shield.on = SHIELD.time;
       DS.Audio.shield(1); flash('Schild an!'); hud.ammoGot = true;
@@ -4077,7 +4170,10 @@
         const r = net.remotes.get(m.i), d = m.d;
         if (!r || !Array.isArray(d) || d.length < 14) return;
         const now = performance.now(), off = now - d[0];
-        r.off = r.off === null ? off : Math.min(r.off, off);
+        /* Kleinster Abstand der Uhren = schnellste Meldung. Liegen acht Meldungen nacheinander weit darüber, ist die Uhr des Senders
+         * stehen geblieben (Ruhezustand, Pause) und nicht das Netz langsam: neu messen, sonst ruckelt das Auto für immer. */
+        if (r.off !== null && off > r.off + 150) { r.late++; r.lateOff = Math.min(r.lateOff, off); } else { r.late = 0; r.lateOff = Infinity; }
+        r.off = r.off === null ? off : r.late >= 8 ? r.lateOff : Math.min(r.off, off);
         r.snaps.push(d); r.last = now;
         if (r.snaps.length > 40) r.snaps.shift();
         break;
@@ -4115,9 +4211,10 @@
     group.add(bubble);
     scene.add(group);
     const r = { id: m.i, name: m.n || 'Fahrer', bot: m.b === 1, bubble: false, bubbleMat: bubbleMat, bubbleMesh: bubble, color: color, group: group, body: body, wheels: wheels, spin: spin, made: made,
-      wheelR: 0.34, paint: null, tag: null, snaps: [], off: null, last: 0, visible: false, vf: 0,
+      wheelR: 0.34, paint: null, tag: null, snaps: [], off: null, late: 0, lateOff: Infinity, last: 0, visible: false, vf: 0,
       target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i, alive: true, onHit: null }, down: 0, downSince: 0, done: false, prog: 0, dead: false, shield: false,
-      ix: 0, iy: 0, ox: 0, oy: 0, kvx: 0, kvy: 0, vx: 0, vy: 0 };
+      ix: 0, iy: 0, ox: 0, oy: 0, kvx: 0, kvy: 0, vx: 0, vy: 0, turbo: 0, flames: makeFlames() };
+    body.add(r.flames);
     r.target.onHit = function (mm) {                 // meine Rakete trifft: melden, Explosion am Auto, kurz ausblenden
       if (r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; mm.blocked = true; flash('Das Schild von ' + r.name + ' hält!'); return; }
       netSend({ t: 'fx', k: 'hit', d: [r.id, r3(mm.x), r3(mm.y), r3(mm.z)] });
@@ -4166,6 +4263,7 @@
     r.tag.material.map.dispose(); r.tag.material.dispose();
     if (r.paint) r.paint.dispose();
     r.bubbleMat.dispose(); r.bubbleMesh.material.dispose(); r.bubbleMesh.geometry.dispose();
+    r.flames.children.forEach(function (m) { m.geometry.dispose(); m.material.dispose(); m.dispose(); });
     r.made.tail.dispose();                           // die Formen teilt es mit dem eigenen Auto, die bleiben
     const k = missileTargets.indexOf(r.target);
     if (k >= 0) missileTargets.splice(k, 1);
@@ -4255,7 +4353,7 @@
   function raceWatch(on) {
     if (race.watch === on) return;
     race.watch = on; race.target = null;
-    wreck.t = 0; wreck.shield = 0; ammo = 0; shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0;
+    wreck.t = 0; wreck.shield = 0; ammo = 0; shield.held = false; shield.on = 0; homing.held = false; mineItem.held = false; mineItem.queue = 0; turboClear();
     if (on) placeCar(4);
   }
   function watchStep(dt) {                           // zuschauen: dem vordersten Fahrer folgen
@@ -4426,7 +4524,7 @@
     stripSet('last', race.on && race.phase === 'race' && left < 30000, function (v) { strip.time.classList.toggle('last', v); });
     stripSet('item', icon + '|' + count, function () {
       setIcon(strip.item.firstElementChild, icon); strip.item.lastElementChild.textContent = count;
-      strip.item.classList.toggle('none', icon === 'none'); strip.item.classList.toggle('shield', icon === 'shield');
+      strip.item.classList.toggle('none', icon === 'none' || icon === 'lock'); strip.item.classList.toggle('turbo', icon === 'turbo'); strip.item.classList.toggle('shield', icon === 'shield');
     });
   }
 
@@ -4441,7 +4539,7 @@
       const vf = car.vx * Math.cos(car.psi) + car.vy * Math.sin(car.psi);
       net.ws.send(JSON.stringify({ t: 's', d: [Math.round(now), r3(g.position.x), r3(g.position.y), r3(g.position.z),
         r3(q.x), r3(q.y), r3(q.z), r3(q.w), r3(b.position.y), r3(b.rotation.x), r3(b.rotation.z), r3(car.delta || 0), r3(vf),
-        (carView.braking ? 1 : 0) | (wreck.t > 0 ? 2 : 0) | (wreck.shield > 0 ? 4 : 0) | (shield.on > 0 ? 8 : 0) | (race.on && race.done ? 16 : 0),
+        (carView.braking ? 1 : 0) | (wreck.t > 0 ? 2 : 0) | (wreck.shield > 0 ? 4 : 0) | (shield.on > 0 ? 8 : 0) | (race.on && race.done ? 16 : 0) | (turbo.on > 0 ? 32 : 0),
         r3(race.on ? myProg() : 0)] }));
     }
     net.remotes.forEach(function (r) { remoteStep(r, now, dt); });
@@ -4500,7 +4598,7 @@
       return;
     }
     if (wreck.t > 0 || wreck.shield > 0 || car.loop) return;
-    wreck.t = WRECK.t; bumpClear();
+    wreck.t = WRECK.t; bumpClear(); turbo.on = turbo.mix = 0;
     cam.gx = cam.gy = 0; cam.gvx = car.vx; cam.gvy = car.vy;   // Kamera rollt weiter, bei 150 km/h rund 5 m
     carBoom(car.x, car.y, car.z, null);
     car.s = 0; car.vx = 0; car.vy = 0; car.r = 0; car.vz = 0;
@@ -4508,6 +4606,11 @@
     wallHit = Math.max(wallHit, 20);
     startSlowmo();
     flash('Getroffen von ' + byName + '!');
+  }
+  function lampStep() {                               // Scheinwerfer am Auto halten, aus statt weg
+    const g = carView.group, on = wreck.t > 0 || (race.on && race.watch) ? 0 : 190;
+    carView.beams.position.copy(g.position); carView.beams.quaternion.copy(g.quaternion);
+    carView.lights[0].intensity = carView.lights[2].intensity = on;
   }
   function wreckStep(dt) {
     if (wreck.t > 0) {
@@ -4530,6 +4633,7 @@
       }
     } else if (wreck.shield > 0) wreck.shield = Math.max(0, wreck.shield - dt);
     carView.group.visible = wreck.t > 0 || (race.on && race.watch) ? false : wreck.shield > 0 ? Math.floor(wreck.shield * 8) % 2 === 0 : true;
+    lampStep();
   }
 
   // ------------------------------------------------------------------ Zusammenstoss mit anderen Autos (Online)
@@ -4646,14 +4750,19 @@
     for (let k = s.length - 1; k >= 0; k--) if (s[k][0] <= tt) { a = s[k]; b = s[k + 1] || null; break; }
     while (s.length > 3 && s[1][0] < tt - 500) s.shift();
     let f = 0;
-    if (b) f = clamp((tt - a[0]) / Math.max(1, b[0] - a[0]), 0, 1); else b = a;
+    if (b) f = clamp((tt - a[0]) / Math.max(1, b[0] - a[0]), 0, 1);
+    else {                                           // die nächste Meldung ist verspätet: höchstens 120 ms weiterfahren, statt zu stocken
+      const p = s.length > 1 ? s[s.length - 2] : null, dp = p ? a[0] - p[0] : 0;
+      b = a;
+      if (dp > 5 && dp < 200 && Math.hypot(a[1] - p[1], a[3] - p[3]) <= 12) { a = p; f = 1 + clamp((tt - b[0]) / dp, 0, 120 / dp); }
+    }
     if (Math.hypot(b[1] - a[1], b[3] - a[3]) > 12) f = f < 0.5 ? 0 : 1;   // versetzt (Startaufstellung, Neustart): springen, nicht gleiten
     const L = function (k) { return a[k] + (b[k] - a[k]) * f; };
     const g = r.group;
     r.ix = L(1); r.iy = -L(3);
     g.position.set(r.ix + r.ox, L(2), -(r.iy + r.oy));
     netQa.set(a[4], a[5], a[6], a[7]); netQb.set(b[4], b[5], b[6], b[7]);
-    g.quaternion.slerpQuaternions(netQa, netQb, f);
+    g.quaternion.slerpQuaternions(netQa, netQb, Math.min(f, 1.5));
     r.body.position.set((P.a - P.b) / 2, L(8), 0);
     r.body.rotation.set(L(9), 0, L(10));
     r.vf = L(12);
@@ -4669,7 +4778,9 @@
     }
     const fl = (f < 0.5 ? a : b)[13] | 0, brake = (fl & 1) > 0;
     r.dead = (fl & 2) > 0; r.shield = (fl & 4) > 0; r.bubble = (fl & 8) > 0;
+    r.turbo += clamp(((fl & 32) ? 1 : 0) - r.turbo, -dt / 0.7, dt / 0.2); setFlames(r.flames, r.turbo);
     r.bubbleMesh.visible = r.bubble || r.bubbleMat.uniforms.uHit.value > 0;
+    if (r.bubbleMat.shell) r.bubbleMat.shell.visible = r.bubbleMesh.visible;
     r.bubbleMesh.material.opacity = Math.min(1, (r.bubble ? 0.9 : 0) + r.bubbleMat.uniforms.uHit.value);
     r.bubbleMat.uniforms.uAlpha.value = r.bubble ? 1 : 0; r.bubbleMat.uniforms.uTime.value = now / 1000;
     r.bubbleMat.uniforms.uHit.value = Math.max(0, r.bubbleMat.uniforms.uHit.value - dt * 2.5);
@@ -4698,8 +4809,8 @@
     soundState.speed = car.speed;
     soundState.drive = reversing ? input.brake : input.throttle;
     soundState.slide = Math.max(car.slideR, car.slideF) * clamp(car.speed / 8, 0, 1);
-    soundState.vref = arcade ? P.vmax * (1 + P.boost) : 62;
-    soundState.boost = arcade && car.boostT > 0;
+    soundState.vref = (arcade ? P.vmax * (1 + P.boost) : 62) * (1 + TURBO.speed * turbo.mix);
+    soundState.boost = arcade && car.boostT > 0 || turbo.on > 0;
     DS.Audio.update(fdt, soundState);
     updateSoundButton();
   }
@@ -4718,6 +4829,31 @@
     scene.fog = chaseFog; renderer.compile(scene, camera);
     scene.fog = null; renderer.compile(scene, camera);
     scene.fog = f;
+    /* Alles einmal wirklich zeichnen, auch was gerade nicht im Bild ist: Die Spiegelung der Furt braucht eigene Shader (Schnittebene),
+     * die compile() nicht kennt, und Formen und Bilder kommen erst beim ersten Zeichnen auf die Grafikkarte. */
+    const culled = [];
+    scene.traverse(function (o) { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+    renderer.render(scene, camera);
+    renderWater(0, true);
+    culled.forEach(function (o) { o.frustumCulled = true; });
+  }
+  /* Die Physik rechnet in festen Schritten (1/300 s), ein Bild dauert aber keine ganze Zahl davon. Ohne Ausgleich rückt das Auto
+   * bei 120 Bildern pro Sekunde abwechselnd 2 und 3 Schritte vor und zittert gegenüber den anderen. Darum steht es fürs
+   * Zeichnen um den Rest weiter vorn und danach wieder genau dort, wo die Physik es gelassen hat. */
+  const lead = { on: false, x: 0, y: 0, z: 0, psi: 0, lx: 0, ly: 0 };
+  function viewLead(start) {
+    if (start) {
+      const t = simulate.acc;
+      lead.on = t > 0 && !DS.app.hold && !car.loop && wreck.t <= 0 && !(race.on && race.watch);
+      if (!lead.on) return;
+      lead.x = car.x; lead.y = car.y; lead.z = car.z; lead.psi = car.psi;
+      car.x += car.vx * t; car.y += car.vy * t; car.psi += (car.r || 0) * t;
+      if (Math.abs(car.vz) < 39) car.z += car.vz * t;
+      lead.lx = car.x; lead.ly = car.y;
+    } else if (lead.on) {
+      lead.on = false;
+      if (car.x === lead.lx && car.y === lead.ly) { car.x = lead.x; car.y = lead.y; car.z = lead.z; car.psi = lead.psi; }   // sonst inzwischen versetzt
+    }
   }
   function frame(now) {
     if (precompile > 0 && --precompile === 0) { precompileAll(); last = performance.now(); now = last; }
@@ -4727,6 +4863,7 @@
     if (DS.app.hold) wheelPositions();           // für Prüfungen: Fahrt angehalten, Bild und Kamera laufen weiter
     else { readInput(now); simulate(fdt * (1 - 0.5 * slowEase())); }
     if (slowmo.t > 0) slowmo.t -= fdt;
+    viewLead(true);
     updateSound(fdt);
     updateCarView(fdt);
     wreckStep(fdt);
@@ -4747,6 +4884,7 @@
     for (let k = 0; k < ALL_DROPS.length; k++) ALL_DROPS[k].mat.uniforms.uScale.value = dropScale;
     renderWater(fdt);
     renderMain(fdt);
+    viewLead(false);
     requestAnimationFrame(frame);
   }
 
@@ -4761,7 +4899,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bump: bump, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bump: bump, turbo: turbo, padLocked: padLocked, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

@@ -236,7 +236,8 @@
     // ---------------- Tempo
     if (c.boostT > 0) c.boostT -= dt;
     const boosting = c.boostT > 0;
-    const vmax = P.vmax * (boosting ? 1 + P.boost : 1);
+    const turbo = c.turbo || 0;                      // Power-Up «Turbo»: Anteil mehr Höchsttempo, setzt main.js
+    const vmax = P.vmax * (boosting ? 1 + P.boost : 1) * (1 + turbo);
     const thr = inp.throttle, brk = inp.brake;
     const room = Math.max(0, 1 - (s / vmax) * (s / vmax));
     let a = 0, driving = false;
@@ -253,6 +254,7 @@
       }
     }
     if (boosting && s >= 0) a += P.accel * 1.2 * room;
+    if (turbo > 0 && thr > 0.02 && s >= 0) a += thr * P.accel * 4 * turbo * room;
     // Widerstände wirken immer gegen die Bewegung und halten bei 0 an
     let res = 0.15;
     // Motorbremse bei Gas weg: bremst bis zum Stillstand. Mit wenig Gas laesst sie das Auto noch anrollen.

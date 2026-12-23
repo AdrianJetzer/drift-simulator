@@ -506,8 +506,8 @@ mal links, mal rechts. Aber immer gleich.»
 - Aussehen: dunkle Grundplatte 3.8 m, leuchtende Fläche mit Rahmen und drei Pfeilen in Fahrtrichtung (Canvas-Textur),
   farbiger Schein am Boden (additiv, Ebene 1). Die Lichtsäule darüber liess der Benutzer entfernen («Es reicht wenn die leuchten»). Die Farbe läuft durch, kurze helle Pulse.
   Auf der Minikarte als farbige Punkte, erloschen grau.
-- `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt zufällig (je ein Drittel) 3 Raketen,
-  ein Schild, eine Lenkrakete oder 3 Minen (je ein Viertel) (Wunsch: «Fährt man über das Power-Up … kommt zufällig: Raketen, Oder Shield … Man kann eins tragen, solange
+- `updatePads()` je Bild in `simulate()`: Auto am Boden über der Platte gibt zufällig 3 Raketen,
+  ein Schild, eine Lenkrakete, einen Turbo oder 3 Minen (je ein Fünftel) (Wunsch: «Fährt man über das Power-Up … kommt zufällig: Raketen, Oder Shield … Man kann eins tragen, solange
   man es trägt, kann man keine neue Power-Ups einsammeln … Max 3»). Mit Raketen im Vorrat oder einem getragenen Schild
   bleibt die Platte liegen («Erst alle Raketen abfeuern» bzw. «Erst das Schild einschalten»). Die Platte erlischt für
   1 s, danach leuchtet sie kurz auf. Dazu Funken (`padSparks`), Meldung, Ton (`DS.Audio.pickup`), kurze Vibration.
@@ -617,11 +617,15 @@ Vorschlägen von Claude «baue alle 10 und spiele sie mir ab».
 Auf Wunsch: «cruise missile, sie geht nach vorne, und verfolgt das nächste Auto und zerstört es. Die Missile fährt also
 die Strecke ab (schneller als die Autos, logisch). Und wenn man alleine fährt, dann zerstört man so sich selber».
 
-- Drittes Power-Up auf den Platten (je ein Drittel: 3 Raketen, Schild, Lenkrakete). Leertaste oder □ feuert sie
+- Drittes Power-Up auf den Platten. Leertaste oder □ feuert sie
   (`fireHoming`). Sie benutzt den Vorrat der Raketen (`missilePool`, `m.homing`, 1.3-mal so gross).
 - Flug (`homingStep`): entlang der Strecke über Weg `m.s` und Seite `m.n` (`homingPlace`), 60 cm über der Fahrbahn
   (`hAt`, auch auf Rampen und in der Steilwand, über Lücken bleibt die Höhe). Tempo 100 m/s (`HOM.speed`).
-  Ziel ist das nächste Auto vor ihr auf der Strecke, das eigene erst nach `HOM.arm` = 80 m Flug. Bis 220 m vor dem Ziel
+  **Ziel ist im Rennen immer der Führende** (v=115, Wunsch: «ab sofort jagt sie immer nur den ersten im Feld», `homingLead`), auch wenn er
+  im Flug wechselt. Den anderen weicht sie aus (`dodge`). Wer selbst führt, kann sie nicht abfeuern und behält sie (Wahl von Claude,
+  sonst träfe sie ihn selbst). Überholt man nach dem Schuss den Ersten, jagt sie einen selbst. Gegner (`first` in `bots.js`): dieselbe
+  Regel, nur eine Lenkrakete der Gegner gleichzeitig. Gemessen: 208 Schüsse der Gegner auf drei Strecken, alle 205 Treffer auf Platz 1.
+  Allein ist das Ziel das eigene Auto, erst nach `HOM.arm` = 80 m Flug. Bis 220 m vor dem Ziel
   rückt sie seitlich auf dessen Spur, ab 40 m fliegt sie direkt darauf zu. Treffer unter 2 m.
 - Treffer: Wie bei der Rakete entscheidet der Schütze (fremde Autos über `target.onHit`). Trifft sie das eigene Auto,
   meldet das Spiel `fx` «hit» mit der eigenen Nummer, damit die anderen die Explosion sehen. Ein Schild wehrt sie ab.
@@ -637,7 +641,7 @@ die Strecke ab (schneller als die Autos, logisch). Und wenn man alleine fährt, 
 Auf Wunsch: «Mienen! Es fallen drei Stück hinten raus und bleiben am Boden. Bei Kontakt mit Auto explodieren sie, oder
 nach 5 Sekunden.»
 
-- Viertes Power-Up (je ein Viertel: 3 Raketen, Schild, Lenkrakete, Minen). Leertaste oder □ wirft die drei nacheinander
+- Viertes Power-Up. Leertaste oder □ wirft die drei nacheinander
   hinten ab, alle 0.5 s eine (`dropMines`, `mineItem.queue`, Wunsch: «nicht gleichzeitig …, sondern nacheinander mit etwas
   Abstand von ca. 0.5s»). Sie rutschen aus und liegen still, ein rotes Licht blinkt immer schneller.
 - Modell: dunkle Scheibe mit Kuppel, gelbem Ring und sechs Zündern, rotes Licht mit Schein (Ebene 1). Vorrat von 15
@@ -651,6 +655,20 @@ nach 5 Sekunden.»
 - Zurück zum Start räumt die eigenen Minen weg, ein Streckenwechsel alle.
 - Geprüft lokal (allein): Abwurf bei 80 km/h ohne Selbsttreffer, nach 5 s explodiert, rückwärts hineinfahren löst aus
   («Getroffen von der eigenen Mine!»). Gegen einen zweiten Fahrer nicht geprüft.
+
+## Turbo und Sperre für Platz 1 (`js/main.js`, v=112)
+
+Wunsch: «neues Power-Up: TURBO, man fährt für 5 Sekunden Schneller», «der Player an der Position 1 kann keine PowerUps aufnehmen».
+
+- Fünftes Power-Up, alle fünf gleich häufig (je ein Fünftel). Leertaste, □ oder Handy-Knopf zündet (`turbo.held` → `turbo.on`).
+  `TURBO`: 5 s, 30 % mehr Höchsttempo, mehr Schub (`car.turbo` in `arcade.js`, wirkt nur mit Gas). `turbo.mix` blendet ein und aus.
+  Prozentwert ist Wahl von Claude. Bild: Flammen aus den vier Endrohren (`makeFlames`), Funken, weiteres Bild. Andere sehen es
+  am Merker 32 in der Lage. Ton: Zündschlag (`launch`) und Rauschen, vom Benutzer noch nicht gehört.
+- Gemessen: 172 → rund 225 km/h auf der Geraden, aus 100 km/h in 5 s rund 50 m mehr. Dauerturbo auf allen drei Strecken: keine
+  Rücksetzung, Flüge bis 201 m, Runde rund 6 s schneller. Ziel-Kicker: Landung nach 144 statt 86 m, 2 m neben der Mitte.
+- `padLocked()`: Wer im Rennen führt, sieht die Platten grau, in der Rennleiste ein Schloss und beim Überfahren «Platz 1: keine
+  Power-Ups». Ein Power-Up, das er schon trägt, behält er. Gilt nicht allein ohne Dienst und nicht auf der Testfläche. Die Gegner
+  halten sich auch daran (`lead` in `bots.js`), den Turbo zünden sie auf schnellen Stücken.
 
 ## Schild (`js/main.js`, `js/audio.js`)
 
@@ -850,6 +868,33 @@ Pixeldichte 2, Simulation + Spiegelung + Bild mit `gl.finish()`). Was es war und
 - Beim Prüfen aufgefallen, nicht behoben: Reifenspuren auf Asphalt sind von oben kaum zu sehen (schmal, Deckkraft beim
   Rutschen oft nur rund 0.25). Das war schon vor der Optimierung so (auch auf dem Server, v=46).
 
+### Ruckeln mit den Gegnern (v=113)
+
+Meldung: «manchmal ruckelt es stark - manchmal habe ich das gefühl, erst im zweiten Rennen». Seine Aufnahme (v=111, Server) zeigte rund
+57 Bilder pro Sekunde ohne grossen Aussetzer, die Ursachen kamen aus Messungen (Fenster 1147 × 820, Pixeldichte 2, Testbrowser am Mac):
+
+- **Zahl der Lichter darf sich nie ändern.** Die Scheinwerfer verschwanden mit dem Auto (Wrack, Blinken, Zuschauen), dann baute die
+  Grafikkarte alle Shader neu, nach jedem Streckenwechsel wieder. Jetzt eigene Gruppe `carView.beams`, `lampStep()` dreht nur die Stärke
+  auf 0. Längstes Bild beim Treffer: 105 → 19 ms im ersten, 62 → 20 ms im zweiten Rennen.
+- Die Spiegelung der Furt braucht eigene Shader (Schnittebene). `precompileAll()` zeichnet jetzt alles einmal wirklich, samt
+  `renderWater(0, true)`. Erster Blick auf die Furt: 96 → 22 ms.
+- Schildhüllen (`mat.shell`) nur zeichnen, wenn sie leuchten: 1.74 → rund 1.0–1.2 Mio. Dreiecke je Bild mit fünf Gegnern.
+- `viewLead()`: Das Auto wird um den Rest des Physikschritts weiter vorn gezeichnet, sonst zittert es (feste Schritte von 1/300 s).
+- Fremde Autos fahren bei verspäteter Meldung bis 120 ms weiter statt zu stocken (`remoteStep`).
+- Bleibt: ein Hänger von rund 100 ms beim ersten Tastendruck, vermutlich der Start des Tons, und beim Streckenwechsel im Countdown.
+- Prüfen: `renderer.info.programs` je Bild vergleichen. Neue Shader während der Fahrt sind immer ein Fehler.
+
+### Gegner ruckelten ab dem zweiten Rennen (v=114)
+
+Meldung mit v=113: «erstes Rennen lief super flüssig, dann strecke gewechselt, voll gerucket». Ursache: `clock` in `bots.js` stand während
+Ergebnis und Streckenwahl still. Der Uhrenabstand `r.off` im Spiel gibt nur 2 ms je Sekunde nach, also galt danach jede Meldung als
+verspätet, und die Gegner sprangen 20-mal je Sekunde. Die Bildrate war dabei gut, darum zeigten die früheren Messungen nichts.
+
+- `clock` läuft jetzt immer mit der wirklichen Zeit. Im Spiel misst `r.late` den Abstand nach acht zu späten Meldungen neu (hilft auch,
+  wenn der Rechner eines Menschen im Ruhezustand war).
+- Gemessen (Bilder, in denen fahrende Gegner stillstehen), Rennen 1, 2, 3: vorher 0, 67, 67 %, nachher 0, 0, 0 %.
+- Prüfen bei «es ruckelt»: nicht nur Bildzeiten, auch den Weg der fremden Autos je Bild, und immer über mehrere Rennen.
+
 ## Gespeicherter Zustand
 
 `localStorage`, Schlüssel `driftsim.v1`, mit `v: 2`. Kamera und Strecke werden zwar gespeichert, aber beim Laden nicht
@@ -861,9 +906,12 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
+- Ruckeln der Gegner ab dem zweiten Rennen (v=114): gemessen behoben, vom Benutzer noch nicht bestätigt.
+- Lenkrakete nur auf Platz 1 (v=115): vom Benutzer noch nicht gefahren.
+- Turbo und Sperre für Platz 1 (v=112): vom Benutzer noch nicht gefahren.
 - Computer-Gegner (v=110): auf dem Server geprüft, zur Schwierigkeit fehlt eine Rückmeldung. Rempler (v=111): vom Benutzer gutgeheissen («Passt so»).
 - Sprungkurs-Ausbau (v=106): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
-- Stand v=111 ist auf dem Server (23.12.2026), mit Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+- Stand v=115 ist auf dem Server (23.12.2026), mit Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
   (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
