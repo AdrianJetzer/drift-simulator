@@ -1,18 +1,21 @@
 /* Drift-Simulator – Online-Dienst. Reicht die Lage jedes Autos an alle anderen auf derselben Strecke weiter.
+ * Er lässt auch die Computer-Gegner fahren (bots.js), wenn weniger als BOT_FILL Menschen im Rennen sind.
  * Er prüft Form und Menge der Meldungen und führt die Rennuhr samt Streckenwahl (siehe «Rennen»), Fahrphysik rechnet er nicht.
  * Node ohne Pakete, eigener kleiner WebSocket-Code.
  * Starten: node relay.js (Port 8378, oder PORT). Erlaubte Seiten: ORIGINS, durch Kommas getrennt.
  *
  * Meldungen (JSON, Text):
  *   an den Dienst: hi {name, track, r: 2 (Stand des Spiels)} · lp {lap, ms} (Runde fertig, Zeit seit dem Start)
+ *                  pd {k: Strecke, d: [Weg, Seite, …]} (Lage der Power-Up-Platten, für die Gegner)
  *                  pk {k: Strecke} (Stimme bei der Streckenwahl) · ab {on: 0/1} (Rennen abbrechen) · tr {track} (Testfläche oder zurück zum Rennen) · nm {name} · s {d: Zahlen} (Lage, rund 20-mal pro Sekunde)
  *                  fx {k, d: Zahlen} (Ereignis, zum Beispiel eine abgefeuerte Rakete)
- *   vom Dienst:    me {i, c} (eigene Nummer und Farbe) · roster {list} · join {i, n, c} · bye {i} · nm {i, n}
+ *   vom Dienst:    me {i, c} (eigene Nummer und Farbe) · roster {list} · join {i, n, c, b: 1 = Computer-Gegner} · bye {i} · nm {i, n}
  *                  s {i, d} · fx {i, k, d} · full {} (Strecke voll)
  *                  race {k: Strecke, p, l, no, r, w, res, v, ab} (Stand des Rennens, siehe raceMsg) */
 'use strict';
 const http = require('http');
 const crypto = require('crypto');
+const Bots = require('./bots.js');
 
 const PORT = +process.env.PORT || 8378;
 const ORIGINS = (process.env.ORIGINS || 'http://localhost:8377,http://127.0.0.1:8377').split(',').map(function (s) { return s.trim(); });
@@ -54,6 +57,7 @@ server.on('upgrade', function (req, sock) {
 function freeColor() {
   const used = new Set();
   clients.forEach(function (c) { used.add(c.color); });
+  bots.list.forEach(function (b) { used.add(b.color); });
   for (let k = 0; k < COLORS; k++) if (!used.has(k)) return k;
   return Math.floor(Math.random() * COLORS);
 }
@@ -129,12 +133,41 @@ const PICK_END_MS = 1200;            // nach der letzten Stimme noch kurz zeigen
 const MIN_LAP_MS = process.env.MIN_LAP_MS === undefined ? 15000 : +process.env.MIN_LAP_MS;   // schneller geht keine Runde
 const room = { track: 0, phase: 'idle', no: 0, end: 0, start: 0, racers: new Map(), res: [], votes: new Map(), aborted: false, quiet: 0 };
 
+// Computer-Gegner füllen das Feld auf BOT_FILL Autos auf (0 = keine). Kommen Menschen dazu, machen sie Platz.
+const BOT_FILL = process.env.BOT_FILL === undefined ? 6 : +process.env.BOT_FILL;
+const BOT_END_MS = 8000;             // sind alle Menschen im Ziel, dürfen die Gegner noch so lange fertig fahren
+const bots = Bots.create({
+  send: function (text) { members().forEach(function (c) { send(c, text); }); },
+  lap: function (b, lap) {
+    const q = room.racers.get(b.id);
+    if (!q || room.phase !== 'race') return;
+    q.laps = lap;
+    if (lap >= LAPS) q.ms = Date.now() - room.start;
+    tellRace();
+  }
+});
+const botInfo = function (b) { return { i: b.id, n: b.name, c: b.color, b: 1 }; };
+function botAdd() {
+  const b = bots.add(nextId++, freeColor());
+  members().forEach(function (c) { send(c, JSON.stringify(Object.assign({ t: 'join' }, botInfo(b)))); });
+  return b;
+}
+function botRemove(b) {
+  bots.remove(b); room.racers.delete(b.id);
+  members().forEach(function (c) { send(c, JSON.stringify({ t: 'bye', i: b.id })); });
+}
+function botFill(humans) {
+  const want = bots.ok() && humans ? Math.max(0, Math.min(8, BOT_FILL - humans)) : 0;
+  while (bots.list.length > want) botRemove(bots.list[bots.list.length - 1]);
+  while (bots.list.length < want) botAdd();
+}
+
 const inRace = function (c) { return c.track >= 0 && c.track !== FREE_TRACK; };
 function members() { const out = []; clients.forEach(function (c) { if (!c.gone && inRace(c)) out.push(c); }); return out; }
 function counts() { const v = new Array(RACE_TRACKS).fill(0); room.votes.forEach(function (k) { v[k]++; }); return v; }
 function raceMsg() {
   const r = [], list = members();
-  room.racers.forEach(function (q, id) { r.push([id, q.laps, q.ms, q.slot, q.stop ? 1 : 0]); });   // [Nummer, Runden, Zielzeit, Startplatz, will abbrechen]
+  room.racers.forEach(function (q, id) { r.push([id, q.laps, q.ms, q.slot, q.stop ? 1 : 0, q.bot ? 1 : 0]); });   // [Nummer, Runden, Zielzeit, Startplatz, will abbrechen, Computer]
   const o = { t: 'race', k: room.track, p: room.phase, l: Math.max(0, room.end - Date.now()), no: room.no, r: r,
     w: list.filter(function (c) { return !room.racers.has(c.id); }).length };
   if (room.phase === 'pick') { o.res = room.res; o.v = counts(); o.n = list.length; o.ab = room.aborted ? 1 : 0; }   // v: Stimmen je Strecke, n: Wähler
@@ -144,18 +177,25 @@ function tellRace() { const m = raceMsg(); members().forEach(function (c) { send
 function startCountdown() {
   const list = members();
   room.votes.clear();
-  if (!list.length) { room.phase = 'idle'; room.track = 0; room.res = []; room.racers.clear(); return; }
+  if (!list.length) { botFill(0); room.phase = 'idle'; room.track = 0; room.res = []; room.racers.clear(); return; }
+  botFill(list.length); bots.useTrack(room.track);
   // Startplätze: der Sieger des letzten Rennens startet hinten, Neue ganz hinten
   const last = room.res.map(function (q) { return q.i; });
-  const rank = function (c) { const k = last.indexOf(c.id); return k < 0 ? 1000 + c.id : last.length - k; };
-  list.sort(function (a, b) { return rank(a) - rank(b); });
-  room.racers = new Map(list.map(function (c, k) { c.prog = 0; return [c.id, { laps: 0, ms: 0, slot: k, stop: false }]; }));
+  const rank = function (c) { const k = last.indexOf(c.id); return k >= 0 ? last.length - k : (bots.list.indexOf(c) >= 0 ? 1000 : 1e6) + c.id; };
+  const field = list.concat(bots.list).sort(function (a, b) { return rank(a) - rank(b); });
+  room.racers = new Map(field.map(function (c, k) {
+    const bot = bots.list.indexOf(c) >= 0;
+    c.prog = 0;
+    if (bot) bots.grid(c, k);
+    return [c.id, { laps: 0, ms: 0, slot: k, stop: false, bot: bot }];
+  }));
+  room.humansDone = 0;
   room.phase = 'count'; room.no++; room.end = Date.now() + COUNT_MS;
   tellRace();
 }
 function startPick(aborted) {
   const res = [];
-  clients.forEach(function (c) {
+  Array.from(clients).concat(bots.list).forEach(function (c) {
     const q = room.racers.get(c.id);
     if (q) res.push({ i: c.id, n: c.name, c: c.color, laps: q.laps, ms: q.ms, prog: c.prog });
   });
@@ -187,22 +227,33 @@ function raceTick() {
     if (now >= room.end) endPick();
     return;
   }
-  if (!room.racers.size) { startCountdown(); return; }  // alle Fahrer weg: die Lobby ist dran
-  const open = Array.from(room.racers.values()).filter(function (q) { return !q.ms; });
+  const all = Array.from(room.racers.values()), human = all.filter(function (q) { return !q.bot; });
+  if (!human.length) { startCountdown(); return; }     // alle Menschen weg: die Lobby ist dran
+  const open = human.filter(function (q) { return !q.ms; });
+  if (!open.length && !room.humansDone) room.humansDone = now;
+  const over = !open.length && (all.every(function (q) { return q.ms; }) || now - room.humansDone > BOT_END_MS);
   if (open.length && open.every(function (q) { return q.stop; })) { startPick(true); return; }
   if (room.phase === 'count' && now >= room.end) {
     room.phase = 'race'; room.start = now; room.end = now + RACE_MS;
     tellRace();
-  } else if (room.phase === 'race' && (!open.length || now >= room.end)) startPick(false);
+  } else if (room.phase === 'race' && (over || now >= room.end)) startPick(false);
 }
 setInterval(raceTick, 100);
+setInterval(function () {
+  if (!bots.list.length) return;
+  const now = Date.now();
+  bots.step(now, room.phase, members().filter(function (c) { return room.racers.has(c.id) && now > room.quiet; }).map(function (c) { return { id: c.id, d: c.last, at: c.lastAt }; }));
+}, 50);
 function raceJoin(c) {
   c.prog = 0;
-  if (room.phase === 'count') {                        // fester Startplatz: der erste, auf dem niemand steht (auch wenn vorher jemand ging)
+  if (room.phase === 'count') {
+    const people = members().length;                     // ein Gegner macht Platz
+    while (bots.list.length && people + bots.list.length > BOT_FILL) botRemove(bots.list[bots.list.length - 1]);
+    // fester Startplatz: der erste, auf dem niemand steht (auch wenn vorher jemand ging)
     const used = Array.from(room.racers.values()).map(function (q) { return q.slot; });
     let slot = 0;
     while (used.indexOf(slot) >= 0) slot++;
-    room.racers.set(c.id, { laps: 0, ms: 0, slot: slot, stop: false });
+    room.racers.set(c.id, { laps: 0, ms: 0, slot: slot, stop: false, bot: false });
   }
   if (room.phase === 'idle') startCountdown(); else tellRace();
 }
@@ -245,7 +296,7 @@ function join(c, track) {
   clients.forEach(function (o) { if (o.track === to) n++; });
   if (c.old || n >= MAX_TRACK) { send(c, '{"t":"full"}'); return; }
   c.track = to;
-  send(c, JSON.stringify({ t: 'roster', list: peers(c).map(function (o) { return { i: o.id, n: o.name, c: o.color }; }) }));
+  send(c, JSON.stringify({ t: 'roster', list: peers(c).map(function (o) { return { i: o.id, n: o.name, c: o.color }; }).concat(inRace(c) ? bots.list.map(botInfo) : []) }));
   toPeers(c, JSON.stringify({ t: 'join', i: c.id, n: c.name, c: c.color }));
   if (inRace(c)) raceJoin(c);
 }
@@ -271,18 +322,26 @@ function onMessage(c, m) {
     case 'pk':
       racePick(c, m);
       break;
+    case 'pd': {
+      const d = numbers(m.d, 24);
+      if (d && inRace(c)) bots.pads(m.k, d);
+      break;
+    }
     case 'ab':
       raceAbort(c, m);
       break;
     case 's': {
       const d = numbers(m.d, 24);
-      if (d && d.length > 14) c.prog = d[14];
+      if (d && d.length > 14) { c.prog = d[14]; c.last = d; c.lastAt = Date.now(); }
       if (d && mayDrive(c)) toPeers(c, '{"t":"s","i":' + c.id + ',"d":' + JSON.stringify(d) + '}');
       break;
     }
     case 'fx': {
       const d = numbers(m.d, 12);
-      if (d && mayDrive(c) && typeof m.k === 'string' && m.k.length <= 4) toPeers(c, JSON.stringify({ t: 'fx', i: c.id, k: m.k, d: d }));
+      if (d && mayDrive(c) && typeof m.k === 'string' && m.k.length <= 4) {
+        toPeers(c, JSON.stringify({ t: 'fx', i: c.id, k: m.k, d: d }));
+        if (inRace(c) && room.phase === 'race') bots.fx(c.id, m.k, d);
+      }
       break;
     }
   }

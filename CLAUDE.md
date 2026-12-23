@@ -46,7 +46,8 @@ Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io
 - Auf dem Server liefert ein eigener kleiner Caddy-Container die Dateien aus (`deploy/server/compose.yaml`,
   `deploy/server/Caddyfile`), mit `Cache-Control: no-cache`, damit ein neuer Stand sofort gilt. Unter `/ws` leitet er
   an den Online-Dienst weiter (Container `relay`, `node:22-alpine`, nur im internen Netz `intern`).
-- `deploy.sh` kopiert auch `deploy/server/relay/relay.js` und startet `relay` bzw. `web` nur neu, wenn sich deren Datei
+- `deploy.sh` kopiert auch `relay.js`, `bots.js` und `js/track.js` nach `relay/` (die Gegner brauchen die Strecken, eine
+  Änderung an `track.js` startet darum auch `relay` neu) und startet `relay` bzw. `web` nur neu, wenn sich deren Datei
   geändert hat (ein Neustart des Dienstes trennt alle Fahrer kurz, sie verbinden sich von selbst wieder).
   Vor einem Neustart von `web` prüft es die Caddy-Konfiguration.
 - TLS und die Adresse macht der vordere Caddy des Servers: Eintrag am Ende von `/opt/specrun/caddy/Caddyfile`,
@@ -93,6 +94,7 @@ Power-Up», «Die Buttons mit Text werden mit Icons dargestellt». Aus fünf Bil
 | `blender/rally.py` | Baut das Blender-Auto per Skript, schreibt `models/rally.glb` und `blender/rally.blend` |
 | `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Online, Hauptschleife |
 | `deploy/server/relay/relay.js` | Online-Dienst (Node ohne Pakete), läuft auf dem Server als Container `relay` |
+| `deploy/server/relay/bots.js` | Computer-Gegner, laufen im Online-Dienst |
 | `serve.ps1` | Kleiner statischer Webserver in PowerShell |
 
 ## Koordinaten
@@ -454,6 +456,21 @@ Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen
 - Prüfen: `DS.app.net` (Zustand, `remotes`), ein zweiter Tab oder ein eigener `WebSocket` in der Konsole, der `hi` und
   `s`-Meldungen schickt. Hintergrund-Tabs senden kaum (der Browser bremst sie), darum Testfahrer im vorderen Tab.
 
+### Rempler (v=111)
+
+Wunsch: «wenn sich die Autos berühren, müsste das einen stärken effekt haben, jetzt stossen sie zwar an, aber nix passiert».
+Ursache: Den seitlichen Schwung schluckte der Grip sofort, und die Computer-Gegner wussten nichts vom Stoss.
+
+- `BUMP`, `takeBump`, `bumpStep` in `main.js`: Zum Schwungtausch kommt ein Stoss am Grip vorbei (3 m/s + 0.8 × Aufprall, höchstens
+  12 m/s, klingt in 0.3 s ab). Das Heck schwingt aus (`bump.yaw`, nur Bild, die Lenkung bleibt), Karosserie wankt, Kamera wackelt,
+  mehr Funken, lauterer Schlag. Wer hineinfährt, bekommt 60 % (`BUMP.own`), der andere 100 %.
+- Meldung `fx` «bp» `[Nummer, Schwung x, y, Stoss x, y, Drehung]` an den anderen. Menschen übernehmen sie nur, wenn ihr Spiel die
+  Berührung nicht schon selbst gespürt hat (0.6 s). Gegner: `shove`/`shoveStep` in `bots.js`, rutschen weg, prallen an der
+  Leitplanke ab und drehen sich ab Stoss 9 einmal um sich selbst (rund halbes Tempo). Gegner untereinander weichen nur aus.
+- Behoben: Die Fahrtrichtung fremder Autos (`r.vx`, `r.vy`) kommt aus ihren Lagen statt aus der Blickrichtung, im Drift war sie falsch.
+- Gemessen gegen Gegner: seitlich hinein 2.6–5.4 m weggeschoben, Auffahren mit 65 km/h Überschuss: Dreher, 91 → 50 km/h.
+  Zwei Menschen nur mit künstlichem Fahrer geprüft, Ton nicht gehört.
+
 ## Touch-Steuerung für Handy und Tablet (`index.html`, `js/main.js`)
 
 Auf die Frage «erkennst du, wenn das Game auf einem Handy läuft? Kannst du eine Handy Steuerung bauen?».
@@ -538,6 +555,26 @@ Rennen / die in der Lobby dürfen jetzt mitfahren».
 - Geprüft: Dienst mit fünf künstlichen Fahrern (13 Fälle), Spiel lokal mit zwei künstlichen Fahrern: Countdown, drei Runden
   mit Autopilot im Zeitraffer, Ziel, Zuschauen, Ergebnis, Einstieg mitten im Rennen, Abbruch der Verbindung,
   Streckenwechsel, Handy-Grösse. Nicht mit echten Fahrern.
+
+## Computer-Gegner (`deploy/server/relay/bots.js`)
+
+Auf Wunsch «bau die Computer-Gegner, erst mal lokal» (v=110). Vorgeschlagen war: Feld auffüllen, driften, springen,
+Power-Ups sammeln, zurückschiessen, Platz machen für echte Fahrer.
+
+- Sie fahren im Online-Dienst, damit alle dieselben Autos sehen. Für das Spiel sind sie andere Fahrer (dieselben Meldungen `s` und
+  `fx`), dazu `b: 1` in `join`/`roster` und ein sechster Wert in `r`. Ohne Dienst (Solo) und auf der Testfläche gibt es keine.
+- `BOT_FILL` (Umgebungsvariable, Standard 6): So viele Autos sind im Feld, allein also fünf Gegner. 0 schaltet sie ab.
+  Kommt im Countdown ein Mensch dazu, geht einer; mitten im Rennen warten Menschen wie bisher in der Lobby.
+- Kein Fahrmodell des Spiels: Weg `s` und Seite `n` auf der echten Geometrie aus `js/track.js` (in Node mit `vm` geladen), Tempo aus der
+  Krümmung mit Bremsweg, Driftwinkel nur fürs Bild. Flug, Landung und Abheben an Kuppen rechnen sie wie `vertical()`.
+  Wer `track.js` ändert, prüft sie mit. Rempler von Menschen spüren sie (siehe «Rempler»).
+- Können je Gegner (`SKILL`), Gummiband zum vordersten Menschen (−6 % bis +5 % Tempo). Rundenzeiten allein gemessen rund 46–61 s.
+- Waffen: Platten liegen im Spiel, darum schickt es ihre Lage mit `pd`. Der Dienst rechnet die Geschosse der Gegner und meldet `hit`.
+  Nach einem Treffer schonen sie denselben Menschen 12 s (`SPARE`, gilt für Raketen, nicht für Minen).
+- Abbruch und Streckenwahl zählen nur Menschen. Sind alle Menschen im Ziel, endet das Rennen nach 8 s. Beim ersten Rennen
+  starten die Gegner vorn. Namen erfunden, Zusatz «(CPU)». Schwierigkeit, Anzahl, Namen und Schonzeit sind Wahl von Claude.
+- Handy: fremde Autos ohne Schatten. Geprüft: Dienst (17 Prüfungen, dazu die alten mit `BOT_FILL=0`), Rennen auf allen drei
+  Strecken im Browser. Last auf dem Server mit fünf Gegnern: 6 % CPU, 14 MB. Nicht geprüft: echtes Handy.
 
 ## Explosionen (`js/main.js`, `js/audio.js`)
 
@@ -824,8 +861,9 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
+- Computer-Gegner (v=110): auf dem Server geprüft, zur Schwierigkeit fehlt eine Rückmeldung. Rempler (v=111): vom Benutzer gutgeheissen («Passt so»).
 - Sprungkurs-Ausbau (v=106): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
-- Stand v=109 ist auf dem Server (23.12.2026), mit Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+- Stand v=111 ist auf dem Server (23.12.2026), mit Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
   (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.

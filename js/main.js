@@ -2784,7 +2784,7 @@
     if (track.hasHeight) car.z = track.hAt(i, 0, 0);                       // auch auf der oberen Ebene auf der Fahrbahn
     car.psi = Math.atan2(track.ty[i], track.tx[i]);
     car.theta = car.psi;
-    skid.lift(); cam.snap = true;
+    skid.lift(); cam.snap = true; bumpClear();
   }
   /* Wie placeCar, aber nicht auf ein anderes Auto (Wunsch: «nicht dort, wo schon eins steht»): Ist der Platz besetzt, der
    * nächste freie daneben, sonst eine Reihe weiter (dir 1 = nach vorn, -1 = nach hinten). */
@@ -3118,7 +3118,7 @@
     let netText = '–';
     if (net.url) {
       let n = 0;
-      net.remotes.forEach(function (r) { if (r.visible) n++; });
+      net.remotes.forEach(function (r) { if (r.visible && !r.bot) n++; });
       netText = net.state === 'online' ? (n ? (n + 1) + ' Fahrer' : 'allein') : net.state === 'voll' ? 'Strecke voll'
         : net.state === 'verbinde' ? 'verbinde …' : 'offline';
     }
@@ -3919,7 +3919,7 @@
     tilt.roll += (rollT - tilt.roll) * kt;
     if (cam.snap) { tilt.pitch = pitchT; tilt.roll = rollT; }
     g.position.set(car.x, car.z + hop, -car.y);
-    g.rotation.y = car.psi; g.rotation.z = tilt.pitch; g.rotation.x = tilt.roll;
+    g.rotation.y = car.psi + bump.yaw; g.rotation.z = tilt.pitch; g.rotation.x = tilt.roll;
     }
     car.squash *= Math.exp(-dt * 7);               // nur noch vom Looping gesetzt
     if (cam.snap) { susp.h = susp.hv = susp.pitch = susp.pv = susp.roll = susp.rv = susp.droop = 0; car.kick = 0; }
@@ -4088,6 +4088,7 @@
         else if (m.k === 'hit' && m.d.length >= 3) netHit(m.i, m.d);
         else if (m.k === 'h' && m.d.length >= 4) remoteHoming(m.d, m.i);
         else if (m.k === 'mi' && m.d.length >= 6) remoteMine(m.d, m.i);
+        else if (m.k === 'bp' && m.d.length >= 6) netBump(m.i, m.d);
         else if (m.k === 'mx' && m.d.length >= 3) netMineBoom(m.i, m.d);
         break;
     }
@@ -4113,10 +4114,10 @@
     const bubbleMat = makeShieldMat(), bubble = makeGroundGlow();
     group.add(bubble);
     scene.add(group);
-    const r = { id: m.i, name: m.n || 'Fahrer', bubble: false, bubbleMat: bubbleMat, bubbleMesh: bubble, color: color, group: group, body: body, wheels: wheels, spin: spin, made: made,
+    const r = { id: m.i, name: m.n || 'Fahrer', bot: m.b === 1, bubble: false, bubbleMat: bubbleMat, bubbleMesh: bubble, color: color, group: group, body: body, wheels: wheels, spin: spin, made: made,
       wheelR: 0.34, paint: null, tag: null, snaps: [], off: null, last: 0, visible: false, vf: 0,
       target: { x: 0, y: -1e6, z: -100, r: 1.9, id: m.i, alive: true, onHit: null }, down: 0, downSince: 0, done: false, prog: 0, dead: false, shield: false,
-      ix: 0, iy: 0, ox: 0, oy: 0, kvx: 0, kvy: 0 };
+      ix: 0, iy: 0, ox: 0, oy: 0, kvx: 0, kvy: 0, vx: 0, vy: 0 };
     r.target.onHit = function (mm) {                 // meine Rakete trifft: melden, Explosion am Auto, kurz ausblenden
       if (r.bubble) { r.bubbleMat.uniforms.uHit.value = 1; mm.blocked = true; flash('Das Schild von ' + r.name + ' hält!'); return; }
       netSend({ t: 'fx', k: 'hit', d: [r.id, r3(mm.x), r3(mm.y), r3(mm.z)] });
@@ -4133,23 +4134,26 @@
         }
       });
       addGlowShell(body, made.body, bubbleMat);    // Schild: glühende Hülle, nur sichtbar mit Merker 8
+      if (touch.on) group.traverse(function (n) { n.castShadow = false; });   // Handy: mehrere fremde Autos ohne Schatten
     });
     netTag(r);
     missileTargets.push(r.target);
     net.remotes.set(m.i, r);
   }
+  const cpuName = function (name, bot) { return bot ? name + ' (CPU)' : name; };   // Computer-Gegner erkennt man am Namen
   function netTag(r) {
+    const text = cpuName(r.name, r.bot);
     if (r.tag) { scene.remove(r.tag); r.tag.material.map.dispose(); r.tag.material.dispose(); }
     const c = document.createElement('canvas'); c.width = 256; c.height = 64;
     const g = c.getContext('2d');
     g.font = '600 30px system-ui, -apple-system, sans-serif';
-    const w = Math.min(248, g.measureText(r.name).width + 52), x0 = (256 - w) / 2;
+    const w = Math.min(248, g.measureText(text).width + 52), x0 = (256 - w) / 2;
     g.fillStyle = 'rgba(15,18,22,0.78)';
     g.beginPath(); g.roundRect(x0, 8, w, 48, 12); g.fill();
     g.fillStyle = '#' + r.color.toString(16).padStart(6, '0');
     g.beginPath(); g.arc(x0 + 22, 32, 9, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#ffffff'; g.textBaseline = 'middle';
-    g.fillText(r.name, x0 + 40, 33, w - 50);
+    g.fillText(text, x0 + 40, 33, w - 50);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false }));
     sp.scale.set(4, 1, 1); sp.renderOrder = 10; sp.layers.set(1); sp.visible = r.visible;
     scene.add(sp);
@@ -4193,10 +4197,15 @@
     race.votes = m.v || []; race.voters = m.n | 0; race.aborted = m.ab === 1; solo.open = false;
     if (m.p === 'pick' && (was !== 'pick' || fresh)) pickReset();
     if (m.k !== ui.track) setTrack(m.k, true);       // die Mehrheit hat eine andere Strecke gewählt, oder wir sind gerade dazugekommen
+    if (m.p === 'count' && fresh && pads.length) {    // die Computer-Gegner fahren im Dienst und müssen wissen, wo die Platten liegen
+      const d = [];
+      pads.slice(0, 12).forEach(function (p) { d.push(r3(p.i * track.ds), r3(latAt(p.i, p.x, p.y))); });
+      netSend({ t: 'pd', k: ui.track, d: d });
+    }
     const slot = race.racers.findIndex(function (q) { return q[0] === net.id; });
     const stops = race.racers.filter(function (q) { return q[4]; }).length, mine = slot >= 0 && !!race.racers[slot][4];
     if (stops > race.stops && mine === race.stop && slot >= 0 && !race.done && (m.p === 'race' || m.p === 'count'))
-      flash('Abbrechen? ' + stops + ' von ' + race.racers.filter(function (q) { return !q[2]; }).length + ' sind dafür');
+      flash('Abbrechen? ' + stops + ' von ' + race.racers.filter(function (q) { return !q[2] && !q[5]; }).length + ' sind dafür');
     race.stops = stops; race.stop = mine;
     if (m.p === 'count' && slot >= 0 && (fresh || race.watch || was !== 'count')) raceGrid(race.racers[slot][3] === undefined ? slot : race.racers[slot][3]);
     else if (slot < 0 && !race.watch) raceWatch(true);
@@ -4316,7 +4325,7 @@
     const open = pickOpen(), abort = !open && (soloMode() || canAbort()), btn = $('btnAbort');
     show(btn, abort);
     if (abort) {
-      const n = race.on ? race.racers.filter(function (q) { return !q[2]; }).length : 1;
+      const n = race.on ? race.racers.filter(function (q) { return !q[2] && !q[5]; }).length : 1;
       const text = race.on && race.stops ? race.stops + '/' + n : '', key = text + race.stop;
       if (race.shown.abort !== key) { race.shown.abort = key; $('abortCount').textContent = text; btn.classList.toggle('attn', race.on && race.stop); }   // gelb: ich bin dafür
     }
@@ -4383,10 +4392,11 @@
     else text = 'Lobby · nächstes Rennen in höchstens ' + clock(left);
     if (race.shown.bar !== text) { race.shown.bar = text; bar.textContent = text; }
     if (race.phase === 'race') raceRows(list, race.wait ? 'Rennen · ' + race.wait + ' in der Lobby' : 'Rennen', rk.slice(0, 10).map(function (q) {
-      return { name: q.name, color: q.color, me: q.me, text: q.ms ? 'Ziel' : 'R' + Math.min(RACE.laps, q.laps + 1) };
+      return { name: cpuName(q.name, q.r && q.r.bot), color: q.color, me: q.me, text: q.ms ? 'Ziel' : 'R' + Math.min(RACE.laps, q.laps + 1) };
     }));
     if (race.phase === 'pick') raceRows(board, 'Ergebnis', race.res.map(function (q) {
-      return { name: q.n, color: NET_COLORS[(q.c | 0) % NET_COLORS.length], me: q.i === net.id, text: q.ms ? fmtTime(q.ms / 1000) : q.laps + (q.laps === 1 ? ' Runde' : ' Runden') };
+      const o = net.remotes.get(q.i);
+      return { name: cpuName(q.n, o && o.bot), color: NET_COLORS[(q.c | 0) % NET_COLORS.length], me: q.i === net.id, text: q.ms ? fmtTime(q.ms / 1000) : q.laps + (q.laps === 1 ? ' Runde' : ' Runden') };
     }));
   }
 
@@ -4490,7 +4500,7 @@
       return;
     }
     if (wreck.t > 0 || wreck.shield > 0 || car.loop) return;
-    wreck.t = WRECK.t;
+    wreck.t = WRECK.t; bumpClear();
     cam.gx = cam.gy = 0; cam.gvx = car.vx; cam.gvy = car.vy;   // Kamera rollt weiter, bei 150 km/h rund 5 m
     carBoom(car.x, car.y, car.z, null);
     car.s = 0; car.vx = 0; car.vy = 0; car.r = 0; car.vz = 0;
@@ -4529,7 +4539,45 @@
   const CAR_R = 1.05, CAR_OFF = 1.15, CAR_E = 0.35;
   const colA = [[0, 0], [0, 0]], colB = [[0, 0], [0, 0]];
   const KICK_V = Math.exp(-DT / 0.35), KICK_O = Math.exp(-DT / 0.6);
+  /* Rempler (Wunsch: «wenn sich die Autos berühren, müsste das einen stärken effekt haben»): Der Schwungtausch allein ist
+   * seitlich kaum zu spüren, weil der Grip ihn gleich wieder schluckt. Darum bekommt das Auto dazu einen Stoss, der am Grip
+   * vorbei wirkt und in BUMP.t abklingt, und das Heck schwingt sichtbar aus (nur Bild, die Lenkung bleibt unberührt).
+   * Wer hineinfährt, bekommt den kleineren Anteil (BUMP.own), der andere den ganzen. Meldung «bp» sagt es dem anderen. */
+  const BUMP = { t: 0.3, min: 0.8, base: 3, gain: 0.8, max: 12, own: 0.6, gap: 0.35 };
+  const bump = { vx: 0, vy: 0, yaw: 0, yv: 0 }, BUMP_F = Math.exp(-DT / BUMP.t);
+  function bumpClear() { bump.vx = bump.vy = bump.yaw = bump.yv = 0; }
+  function bumpStep() {
+    if (bump.vx || bump.vy) {
+      if (!car.loop) { car.x += bump.vx * DT; car.y += bump.vy * DT; }
+      bump.vx *= BUMP_F; bump.vy *= BUMP_F;
+      if (Math.abs(bump.vx) + Math.abs(bump.vy) < 0.05) bump.vx = bump.vy = 0;
+    }
+    if (bump.yaw || bump.yv) {
+      const w = 7;
+      bump.yv += (-w * w * bump.yaw - 2 * 0.4 * w * bump.yv) * DT; bump.yaw += bump.yv * DT;
+      if (Math.abs(bump.yaw) + Math.abs(bump.yv) < 0.002) bump.yaw = bump.yv = 0;
+    }
+  }
+  function takeBump(sx, sy, spin) {
+    bump.vx += sx; bump.vy += sy;
+    const m = Math.hypot(bump.vx, bump.vy), f = Math.hypot(sx, sy);
+    if (m > BUMP.max) { bump.vx *= BUMP.max / m; bump.vy *= BUMP.max / m; }
+    bump.yv = clamp(bump.yv + spin, -7, 7);
+    susp.rv += clamp((sy * Math.cos(car.psi) - sx * Math.sin(car.psi)) * 0.22, -1.8, 1.8); susp.hv += Math.min(0.6, f * 0.06);
+    wallHit = Math.max(wallHit, 4 + f);
+    addShake(Math.min(0.32, 0.06 + f * 0.022), 17, 6);
+    DS.Audio.hit(4 + f * 1.2);
+  }
+  function netBump(from, d) {                         // ein anderer meldet, dass er mich gerammt hat
+    const r = net.remotes.get(from), now = performance.now();
+    if (d[0] !== net.id || !r || now - (r.bumpT || 0) < 600 || car.loop || wreck.t > 0 || wreck.shield > 0 || raceOut()) return;   // hier schon selbst gespürt
+    r.bumpT = now;
+    takeBump(clamp(d[3], -BUMP.max, BUMP.max), clamp(d[4], -BUMP.max, BUMP.max), clamp(d[5], -6, 6));
+    for (let n = 14; n > 0; n--) sparks.emit((car.x + r.ix) / 2, (car.y + r.iy) / 2, car.vx, car.vy, C_SPARK, car.z + 0.4);
+  }
+
   function collideCars() {
+    bumpStep();
     if (!net.remotes.size) return;
     // Schub, den ein fremdes Auto hier bekommen hat: Es sieht sofort mitgeschoben aus, bis seine eigenen Meldungen nachkommen
     net.remotes.forEach(function (r) {
@@ -4558,9 +4606,10 @@
       if (pen <= 0) return;
       car.x += nx * pen; car.y += ny * pen;           // ganz aus dem anderen heraus
       let vx = arcade ? Math.cos(car.theta) * car.s : car.vx, vy = arcade ? Math.sin(car.theta) * car.s : car.vy;
-      const ovx = Math.cos(pr) * r.vf + r.kvx, ovy = Math.sin(pr) * r.vf + r.kvy;
+      const ovx = r.vx + r.kvx, ovy = r.vy + r.kvy;
       const vn = (vx - ovx) * nx + (vy - ovy) * ny;   // < 0: aufeinander zu
       if (vn >= 0) return;
+      const mine = Math.max(0, -(vx * nx + vy * ny)), yours = Math.max(0, ovx * nx + ovy * ny);   // wer fährt in wen hinein
       const j = -(1 + CAR_E) * vn / 2;               // gleich schwer: jeder bekommt die Hälfte
       vx += j * nx; vy += j * ny;
       car.vx = vx; car.vy = vy;
@@ -4572,10 +4621,17 @@
         car.s = fwd ? sp : -sp;
         if (sp > 0.2) car.theta = fwd ? Math.atan2(vy, vx) : Math.atan2(-vy, -vx);
       } else car.r *= 0.9;
-      const hit = -vn;
-      if (hit > wallHit) wallHit = hit;
-      DS.Audio.hit(hit);
-      if (hit > 1.5) for (let n = Math.min(8, Math.round(hit)); n > 0; n--) sparks.emit(cx, cy, (vx + ovx) / 2, (vy + ovy) / 2, C_SPARK, car.z + 0.4);
+      const hit = -vn, now = performance.now(), fresh = hit > BUMP.min && now - (r.bumpT || 0) > BUMP.gap * 1000;
+      if (fresh) {
+        r.bumpT = now;
+        const push = Math.min(BUMP.max, BUMP.base + BUMP.gain * hit), part = mine + yours > 0.01 ? mine / (mine + yours) : 0.5;
+        const a = push * (BUMP.own + (1 - BUMP.own) * (1 - part)), b = push * (BUMP.own + (1 - BUMP.own) * part);
+        const arm = ox * ny - oy * nx, armR = -((cx - rx) * ny - (cy - ry) * nx);   // Stoss vorn oder hinten: Heck schwingt aus
+        takeBump(nx * a, ny * a, clamp(arm * a * 0.5, -5, 5));
+        r.kvx -= nx * b * 0.6; r.kvy -= ny * b * 0.6;
+        netSend({ t: 'fx', k: 'bp', d: [r.id, r3(-j * nx), r3(-j * ny), r3(-nx * b), r3(-ny * b), r3(clamp(armR * b * 0.5, -6, 6))] });
+      } else { if (hit > wallHit) wallHit = hit; DS.Audio.hit(hit); }
+      if (hit > 0.8) for (let n = fresh ? Math.min(30, 10 + Math.round(hit * 1.5)) : Math.min(8, Math.round(hit)); n > 0; n--) sparks.emit(cx, cy, (vx + ovx) / 2, (vy + ovy) / 2, C_SPARK, car.z + 0.4);
     });
   }
 
@@ -4601,6 +4657,10 @@
     r.body.position.set((P.a - P.b) / 2, L(8), 0);
     r.body.rotation.set(L(9), 0, L(10));
     r.vf = L(12);
+    // Fahrtrichtung aus zwei Lagen, nicht aus der Blickrichtung: Im Drift und im Dreher schaut das Auto woanders hin
+    const ds = b[0] - a[0], far = Math.hypot(b[1] - a[1], b[3] - a[3]);
+    if (ds > 5 && far <= 12 && far / ds * 1000 < 90) { r.vx = (b[1] - a[1]) / ds * 1000; r.vy = -(b[3] - a[3]) / ds * 1000; }
+    else if (ds > 5 || Math.abs(r.vf) < 0.5) { r.vx = Math.cos(g.rotation.y) * r.vf; r.vy = Math.sin(g.rotation.y) * r.vf; }
     const roll = r.vf / r.wheelR * Math.min(dt, 0.1);
     for (let i = 0; i < 4; i++) {
       r.wheels[i].position.set(i < 2 ? P.a : -P.b, r.wheelR, (i % 2 ? 1 : -1) * DS.TRACK_HALF);
@@ -4701,7 +4761,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bump: bump, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

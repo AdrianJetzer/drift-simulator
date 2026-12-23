@@ -11,13 +11,14 @@ ssh "$SERVER" "mkdir -p $ZIEL/site.neu $ZIEL/relay && rm -rf $ZIEL/site.neu/*"
 # Nur das Spiel selbst: index.html, admin/, js/, models/ und vendor/
 COPYFILE_DISABLE=1 tar -czf - --exclude .DS_Store index.html admin js models vendor | ssh "$SERVER" "tar -xzf - -C $ZIEL/site.neu"
 
-# Online-Dienst und Caddy nur neu starten, wenn sich ihre Datei geändert hat (ein Neustart trennt alle Fahrer kurz)
-ALT=$(ssh "$SERVER" "for f in relay/relay.js Caddyfile; do sha256sum $ZIEL/\$f 2>/dev/null | cut -c1-16 || echo fehlt; done")
+# Online-Dienst und Caddy nur neu starten, wenn sich ihre Dateien geändert haben (ein Neustart trennt alle Fahrer kurz)
+ALT=$(ssh "$SERVER" "cat $ZIEL/relay/relay.js $ZIEL/relay/bots.js $ZIEL/relay/track.js 2>/dev/null | sha256sum | cut -c1-16; sha256sum $ZIEL/Caddyfile 2>/dev/null | cut -c1-16")
 RELAY_ALT=$(echo "$ALT" | sed -n 1p); CADDY_ALT=$(echo "$ALT" | sed -n 2p)
-RELAY_NEU=$(shasum -a 256 deploy/server/relay/relay.js | cut -c1-16)
+# Die Computer-Gegner (bots.js) brauchen die Strecken, darum liegt js/track.js dort noch einmal
+RELAY_NEU=$(cat deploy/server/relay/relay.js deploy/server/relay/bots.js js/track.js | shasum -a 256 | cut -c1-16)
 CADDY_NEU=$(shasum -a 256 deploy/server/Caddyfile | cut -c1-16)
 scp -q deploy/server/compose.yaml deploy/server/Caddyfile "$SERVER:$ZIEL/"
-scp -q deploy/server/relay/relay.js "$SERVER:$ZIEL/relay/"
+scp -q deploy/server/relay/relay.js deploy/server/relay/bots.js js/track.js "$SERVER:$ZIEL/relay/"
 
 ssh "$SERVER" "set -e; cd $ZIEL
   chown -R root:root site.neu relay && chmod -R u=rwX,go=rX site.neu relay
