@@ -158,8 +158,8 @@ function create(opt) {                                 // opt: { send(text), lap
     const i = Math.floor(((s % T.L) + T.L) % T.L / T.ds) % T.N, N = T.N;
     let to = s;
     T.t.jumps.forEach(function (j) {
-      const d = (i - j.start + N) % N, len = (j.end - j.start + N) % N + 25;
-      if (d <= len) to = s - (d + 70 / T.ds) * T.ds;
+      const d = (i - j.start + j.pre + N) % N, len = (j.end - j.start + N) % N + 25 + j.pre;      // mit Bahnübergang davor
+      if (d <= len) to = s - (d - j.pre + 70 / T.ds) * T.ds;
     });
     b.s = to; b.n = clamp(b.n, -7, 7); b.v = 0; b.nv = 0; b.vz = 0; b.air = false; b.beta = 0; b.kn = b.yaw = b.yv = b.turn = 0; b.p.cut = false;      // nach einem Unfall auf der Abkürzung auf der normalen Strecke
     place(b.s, b.n, b.p); b.z = b.p.h;
@@ -167,7 +167,7 @@ function create(opt) {                                 // opt: { send(text), lap
 
   // ---------------------------------------------------------------- Abkürzung und Zug
   let race = 0;                                        // Rennzeit in s, danach fährt der Zug (track.trainAt)
-  const tr = { on: false, x0: 0, x1: 0, dir: 1 };
+  const tr = { on: false, x0: 0, x1: 0, dir: 1 }, rq = { X: 0, Y: 0 };
   /* Entscheidet einmal je Runde kurz vorher und liefert das Tempo (m/s) davor und darauf. Einer, der abkürzt, schaut auf den Fahrplan
    * und lässt es, wenn der Zug dann dort ist. Manchmal (CUT_DARE) versucht er es trotzdem. */
   function cutPlan(b, f) {
@@ -189,13 +189,33 @@ function create(opt) {                                 // opt: { send(text), lap
     }
     return p.cut ? Math.sqrt(slow * slow + 34 * d) : 0;
   }
+  /* Führt die Strecke selbst über das Gleis (Sprungkurs), hält ein Gegner 45 m davor an, wenn der Zug sonst dort wäre. So bleibt genug
+   * Anlauf für die Rampe gleich dahinter. Manchmal (CUT_DARE) fährt er trotzdem. Liefert das erlaubte Tempo. */
+  function railPlan(b) {
+    const R = T.t.rail;
+    if (!R || b.air) return 99;
+    for (let k = 0; k < R.cross.length; k++) {
+      const c = R.cross[k];
+      if (c.s < 0) continue;
+      const d = ahead(b.s, c.s);
+      if (d > 150 || d < 20 || (d < 44 && b.v > 15)) continue;
+      const key = Math.floor(b.s / T.L) * 2 + k;
+      if (b.railKey !== key) { b.railKey = key; b.dare = Math.random() < CUT_DARE; }
+      if (b.dare) continue;
+      const eta = d / Math.max(4, (b.v + Math.min(46, Math.sqrt(b.v * b.v + 22 * d))) / 2);       // Ankunft mit Vollgas
+      if (T.t.trainDue(race + Math.max(0, eta - 0.7), k) < 1.4) return Math.sqrt(28 * Math.max(0, d - 45));
+    }
+    return 99;
+  }
   function trainHits() {
     const R = T.t.rail;
     if (!R) return;
     T.t.trainAt(race, tr);
     if (!tr.on) return;
     list.forEach(function (b) {
-      if (!(b.p.on || (b.air && b.z < T.t.TRAIN.h)) || b.dead > 0 || b.prot > 0 || b.done || Math.abs(b.p.y - R.y) > T.t.TRAIN.half + 1.9 || b.p.x < tr.x0 - 1 || b.p.x > tr.x1 + 1) return;
+      if (b.z >= T.t.TRAIN.h || b.dead > 0 || b.prot > 0 || b.done) return;
+      T.t.toRail(b.p.x, b.p.y, rq);
+      if (Math.abs(rq.Y - R.y) > T.t.TRAIN.half + 1.9 || rq.X < tr.x0 - 1 || rq.X > tr.x1 + 1) return;
       b.shield = 0;
       if (crash(b)) fx(b, 'hit', [b.id, r3(b.p.x), r3(b.p.y), r3(b.z)]);
     });
@@ -238,6 +258,7 @@ function create(opt) {                                 // opt: { send(text), lap
       let want = Math.min(vmax, T.vt[i] >= 59.9 ? 99 : T.vt[i] * f);
       const inCut = cutPlan(b, f);                     // Tempo auf und vor der Abkürzung, 0 = nicht dort
       if (inCut) want = p.on ? inCut : Math.min(want, inCut);
+      want = Math.min(want, railPlan(b));              // Bahnübergang: warten, wenn der Zug kommt
       if (b.done) want = 0;
       // Verkehr: andere Autos vor uns umfahren, nicht hineinfahren
       let nt = b.lane * 0.5;
@@ -394,7 +415,7 @@ function create(opt) {                                 // opt: { send(text), lap
           }
         }
         T.t.nearest(m.x, m.y, near, m.z);
-        m.z += ((near.cut ? 0 : T.t.rail && T.t.gap[near.idx] ? 5.4 : T.t.hAt(near.idx, 0, 0)) + 0.55 - m.z) * Math.min(1, 6 * DT);
+        m.z += ((near.cut ? 0 : T.t.overRail && T.t.gap[near.idx] ? 5.4 : T.t.hAt(near.idx, 0, 0)) + 0.55 - m.z) * Math.min(1, 6 * DT);
         if (near.dist > HW || m.t > 6) gone = true;
       }
       if (gone) shots.splice(q, 1);

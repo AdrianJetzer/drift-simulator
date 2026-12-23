@@ -301,11 +301,13 @@
   }
   const cutQ = { q: 0, u: 0, pen: 0, nx: 0, ny: 0 };
   /* Zu nah am Gleis, am Tunnel oder an der Abkürzung für Bäume und Tafeln? */
+  const railQ = { X: 0, Y: 0 };                      // Lage in den Achsen des Gleises, siehe toRail in track.js
   function byRail(x, y, m) {
     const r = track.rail;
     if (!r) return false;
-    if (Math.abs(y - r.y) < 5 + m && x > r.x0 - 110 && x < r.x1 + 110) return true;
-    if (Math.abs(y - r.y) < 32 + m && (x < r.x0 + 6 + m || x > r.x1 - 6 - m)) return true;
+    const X = track.toRail(x, y, railQ).X, d = Math.abs(railQ.Y - r.y);
+    if (d < 5 + m && X > r.x0 - 110 && X < r.x1 + 110) return true;
+    if (d < 32 + m && (X < r.x0 + 6 + m || X > r.x1 - 6 - m) && X > r.x0 - 130 && X < r.x1 + 130) return true;
     if (!track.cut) return false;
     track.cut.locate(x, y, cutQ);
     return cutQ.pen < m;
@@ -451,7 +453,12 @@
       for (let i = 0; i < N; i++) {
         if (track.loopAt[i] || track.span[i]) continue;   // Looping und Brücke haben eigene Leitplanken
         if (side > 0 && cutMouth(i)) continue;            // Einfahrt und Ausfahrt der Abkürzung
-        if (track.gap[i] && (track.over[i] || track.rail)) continue;      // Sprung über das Gleis oder über die eigene Strecke: unten keine Planken quer über die Strasse
+        if (track.rail && track.rail.vert) {              // Lücke in der Leitplanke, wo das Gleis durchführt
+          const k = (i + 1) % N, o = side * hw;
+          track.toRail((track.px[i] + track.px[k]) / 2 - track.ty[i] * o, (track.py[i] + track.py[k]) / 2 + track.tx[i] * o, railQ);
+          if (Math.abs(railQ.Y - track.rail.y) < 2.7) continue;
+        }
+        if (track.gap[i] && (track.over[i] || track.overRail)) continue;      // Sprung über das Gleis oder über die eigene Strecke: unten keine Planken quer über die Strasse
         // Aussenseite enger Kurven rot-weiss, sonst hell-grau im Wechsel (Bewegungsreferenz)
         const warn = -side * track.curv[i] > 1 / 45;
         const cl = warn ? ((i >> 1) % 2 ? LIGHT : RED) : ((i >> 2) % 2 ? LIGHT : GREY);
@@ -2531,7 +2538,12 @@
     if (fireMissile()) salvo.wait = SALVO_GAP;
     if (ammo <= 0) salvo.on = false;
   }
-  function inTrain(x, y, z, r) { const a = train.at; return a.on && z < track.TRAIN.h && Math.abs(y - track.rail.y) < track.TRAIN.half + r && x > a.x0 - r && x < a.x1 + r; }
+  function inTrain(x, y, z, r) {
+    const a = train.at;
+    if (!a.on || z >= track.TRAIN.h) return false;
+    track.toRail(x, y, railQ);
+    return Math.abs(railQ.Y - track.rail.y) < track.TRAIN.half + r && railQ.X > a.x0 - r && railQ.X < a.x1 + r;
+  }
   function updateMissiles(dt) {
     fireCool = Math.max(0, fireCool - dt);
     salvoStep(dt);
@@ -2550,7 +2562,7 @@
       const steps = m.homing ? 0 : Math.max(1, Math.ceil(m.v * dt / 0.5)), h = dt / Math.max(1, steps);
       for (let k = 0; k < steps && !exploded; k++) {
         let gh = 0, gap = false;
-        if (track.hasHeight) { track.surface(m.x, m.y, surfM, m.z); gh = surfM.h; gap = surfM.gap; if (gap && track.rail) gh = 5.4; }   // über dem Gleis nicht in die Lücke tauchen
+        if (track.hasHeight) { track.surface(m.x, m.y, surfM, m.z); gh = surfM.h; gap = surfM.gap; if (gap && track.overRail) gh = 5.4; }   // über dem Gleis nicht in die Lücke tauchen
         if (m.lit) m.vz += ((gh + MSL.alt - m.z) * 7 - m.vz) * Math.min(1, h * 6);   // folgt dem Gelände
         else m.vz -= 9.81 * 0.6 * h;
         m.x += c * m.v * h; m.y += s * m.v * h; m.z += m.vz * h;
@@ -3217,12 +3229,14 @@
     if (track.rail) {
       const lw = g.lineWidth;
       g.lineWidth = Math.max(1.5, 1.4 * dpr); g.strokeStyle = '#e0523f'; g.setLineDash([3 * dpr, 2 * dpr]);
-      g.beginPath(); g.moveTo(0, Y(track.rail.y)); g.lineTo(W, Y(track.rail.y)); g.stroke(); g.setLineDash([]); g.lineWidth = lw;
+      g.beginPath();
+      if (track.rail.vert) { g.moveTo(X(-track.rail.y), 0); g.lineTo(X(-track.rail.y), H); } else { g.moveTo(0, Y(track.rail.y)); g.lineTo(W, Y(track.rail.y)); }
+      g.stroke(); g.setLineDash([]); g.lineWidth = lw;
     }
     mark(function (i) { return Math.abs(track.bank[i]) > 0.5; }, '#7a8492');
-    const overGap = function (i) { return track.gap[i] === 1 && (track.over[i] === 2 || !!track.rail); };
+    const overGap = function (i) { return track.gap[i] === 1 && (track.over[i] === 2 || track.overRail); };
     mark(function (i) { return track.gap[i] === 1 && !overGap(i); }, '#3d9bff');
-    if (track.overs.length || track.rail) {         // Sprung über die eigene Strecke: unten die Strasse, darüber gelb gestrichelt der Flug
+    if (track.overs.length || track.overRail) {         // Sprung über die eigene Strecke: unten die Strasse, darüber gelb gestrichelt der Flug
       mark(function (i) { return track.over[i] === 1; }, '#30353c');
       const w = g.lineWidth; g.lineWidth = Math.max(2, w * 0.35);
       mark(function (i) { return overGap(i) && i % 4 < 2; }, '#ffb400');
@@ -3317,8 +3331,9 @@
       m.fillRect(mini.X(p.x) - 2 * dpr, mini.Y(p.y) - 2 * dpr, 4 * dpr, 4 * dpr);
     }
     if (train.at.on) {                              // Zug
-      const a = mini.X(train.at.x0), b = mini.X(train.at.x1), h = 5 * dpr;
-      m.fillStyle = '#ff3b28'; m.fillRect(a, mini.Y(track.rail.y) - h / 2, b - a, h);
+      const v = track.rail.vert, a = v ? mini.Y(train.at.x1) : mini.X(train.at.x0), b = v ? mini.Y(train.at.x0) : mini.X(train.at.x1), h = 5 * dpr;
+      m.fillStyle = '#ff3b28';
+      if (v) m.fillRect(mini.X(-track.rail.y) - h / 2, a, h, b - a); else m.fillRect(a, mini.Y(track.rail.y) - h / 2, b - a, h);
     }
     net.remotes.forEach(function (r) {              // andere Fahrer
       if (!r.visible) return;
@@ -4755,7 +4770,7 @@
         track.nearest(car.x, car.y, nn, car.z);
         let i = nn.idx;
         track.jumps.forEach(function (j) {
-          const d = (i - j.start + N) % N, len = (j.end - j.start + N) % N + 25;
+          const d = (i - j.start + j.pre + N) % N, len = (j.end - j.start + N) % N + 25 + j.pre;
           if (d <= len) i = (j.start - Math.round(70 / track.ds) + N) % N;
         });
         for (let k = 0; k < 200 && (track.gap[i] || track.loopAt[i]); k++) i = (i - 1 + N) % N;
@@ -4769,7 +4784,7 @@
     lampStep();
   }
 
-  // ------------------------------------------------------------------ Zug (nur Rundkurs)
+  // ------------------------------------------------------------------ Zug (Rundkurs und Sprungkurs)
   /* Wunsch: «Wir bauen einen Zug ein, der durchfährt, während dem Spiel», «Abkürzung ist riskant, denn sie geht beim Bahngleis
    * drüber! Keine Brücke.» Der Fahrplan (track.trainAt) hängt nur an der Rennuhr, darum ist der Zug bei allen am selben Ort. Wen er
    * erwischt, der explodiert wie nach einem Treffer, auch mit Schild, und steht danach auf der normalen Strecke. */
@@ -4782,13 +4797,17 @@
   function trainStep(now, dt) {
     soundState.train = 0;
     if (!train.view) { train.at.on = false; return; }
-    const t = trainTime(now), a = track.trainAt(t, train.at), c = track.cut, ry = track.rail.y;
-    train.due = track.trainDue(t);
+    const t = trainTime(now), a = track.trainAt(t, train.at), R = track.rail, ry = R.y;
+    track.toRail(car.x, car.y, railQ);
+    const X = railQ.X, Y = railQ.Y;
+    let ci = 0;                                      // der nächste Übergang
+    for (let k = 1; k < R.cross.length; k++) if (Math.abs(R.cross[k].X - X) < Math.abs(R.cross[ci].X - X)) ci = k;
+    train.due = track.trainDue(t, ci);
     const warn = train.due < TRAIN_WARN;
-    train.view.update(a, warn, t);
-    const cx = c.ax + c.ux * c.railQ, toCross = Math.hypot(car.x - cx, car.y - ry);
+    train.view.update(a, function (c) { return track.trainDue(t, R.cross.indexOf(c)) < TRAIN_WARN; }, t);
+    const toCross = Math.hypot(X - R.cross[ci].X, Y - ry);
     if (a.on) {
-      const dx = Math.max(a.x0 - car.x, 0, car.x - a.x1), d = Math.hypot(dx, car.y - ry), near = clamp(1 - d / 170, 0, 1);
+      const dx = Math.max(a.x0 - X, 0, X - a.x1), d = Math.hypot(dx, Y - ry), near = clamp(1 - d / 170, 0, 1);
       soundState.train = near * near;
       // Ein kurzer Pfiff, nur wenn man gerade selbst beim Übergang ist (Wunsch: «weniger hupen, es nervt mit der Zeit»)
       if (train.horn !== a.k && train.due > 0 && train.due < 2.5 && toCross < 75 && car.z < 3) { train.horn = a.k; DS.Audio.horn(1 - toCross / 150); }
@@ -4799,11 +4818,11 @@
       if (train.bell <= 0) { train.bell = 0.38; DS.Audio.bell(Math.pow(1 - toCross / 170, 1.5)); }
     } else train.bell = 0;
     // Schienen: kurzer Schlag beim Darüberfahren
-    const sd = car.y > ry ? 1 : -1;
-    if (sd !== railSide && railSide && !car.air && toCross < 14 && Math.abs(car.vy) > 3 && wreck.t <= 0) { DS.Audio.rock(0.5); susp.hv += 0.35; wallHit = Math.max(wallHit, 2); }
+    const sd = Y > ry ? 1 : -1;
+    if (sd !== railSide && railSide && !car.air && toCross < R.cross[ci].W + 6.5 && car.speed > 3 && wreck.t <= 0) { DS.Audio.rock(0.5); susp.hv += 0.35; wallHit = Math.max(wallHit, 2); }
     railSide = sd;
     // Erwischt? Geprüft an den Ecken des Autos
-    if (a.on && wreck.t <= 0 && wreck.shield <= 0 && !raceOut() && car.z < track.TRAIN.h && Math.abs(car.y - ry) < 6) {
+    if (a.on && wreck.t <= 0 && wreck.shield <= 0 && !raceOut() && car.z < track.TRAIN.h && Math.abs(Y - ry) < 6) {
       const cs = Math.cos(car.psi), sn = Math.sin(car.psi);
       for (let k = 0; k < BODY.length; k++) {
         const x = car.x + BODY[k][0] * cs - BODY[k][1] * sn, y = car.y + BODY[k][0] * sn + BODY[k][1] * cs;
@@ -4811,7 +4830,7 @@
         shield.on = 0;                                // gegen einen Zug hilft kein Schild
         netSend({ t: 'fx', k: 'hit', d: [net.id, r3(car.x), r3(car.y), r3(car.z)] });
         myWreck('dem Zug'); flash('Vom Zug erwischt!');
-        cam.gvx = a.dir * 14; cam.gvy *= 0.3;
+        if (R.vert) { cam.gvy = a.dir * 14; cam.gvx *= 0.3; } else { cam.gvx = a.dir * 14; cam.gvy *= 0.3; }
         break;
       }
     }

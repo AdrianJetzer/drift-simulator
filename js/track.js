@@ -156,10 +156,14 @@
 
   function stunt() {
     const p = pathBuilder(165, 30, 0), jumps = [], banks = [];
+    /* Bahngleis von Süden nach Norden (Wunsch: «jetzt bauen wir den geilen Zug auch in der zweiten Strecke ein … keine Brücken …
+     * Die Rampe kommt also unmittelbar immer nach dem Bahnübergang»). Es liegt zwischen den beiden Schleifen (x = 304), die Mitte ist
+     * dafür 34 m breiter als früher. Beide Rampen beginnen 6 m nach dem Gleis. */
+    const RAIL_X = 304;
     // Start-Ziel-Gerade mit dem ersten Sprung
-    p.line(126);
-    jumps.push({ s: p.len(), ramp: 20, height: 3.2, gap: 22, land: 24, landH: 2.4 });
-    p.line(109);
+    p.line(RAIL_X + 26 - 165);
+    jumps.push({ s: p.len(), ramp: 20, height: 3.2, gap: 22, land: 24, landH: 2.4, pre: 14 });
+    p.line(104);
     // Steilwand: 180 Grad nach links
     const b0 = p.len();
     p.arc(55, 180);
@@ -169,10 +173,10 @@
     p.arc(20, -180);                    // Haarnadel rechts, direkt nach der Steilwand
     p.line(90);
     p.arc(25, 180);                     // Haarnadel links
-    // Gegengerade mit dem zweiten, weiteren Sprung
-    p.line(136);
-    jumps.push({ s: p.len(), ramp: 20, height: 3.2, gap: 30, land: 24, landH: 2.4 });
-    p.line(134);
+    // Gegengerade mit dem zweiten Sprung. Lücke 22 m (früher 30): So reicht es auch, wenn man direkt vor dem Gleis auf den Zug gewartet hat.
+    p.line(454 - (RAIL_X - 26));
+    jumps.push({ s: p.len(), ramp: 20, height: 3.2, gap: 22, land: 24, landH: 2.4, pre: 14 });
+    p.line(128);
     p.arc(30, 90);
     p.line(30);
     p.arc(20, -180);                    // Doppel-Haarnadel
@@ -192,7 +196,7 @@
     p.arc(40, 137);
     banks.push({ s0: w0 + 16, s1: p.len() - 22, tin: 24, tout: 44, side: -1, radius: 40 });
     const err = p.close();
-    return { dense: p.pts, jumps: jumps, banks: banks, bankAngle: 50, bankRadius: 55, closeError: err };
+    return { dense: p.pts, jumps: jumps, banks: banks, rail: { vert: true, y: -RAIL_X, x0: -55, x1: 315 }, bankAngle: 50, bankRadius: 55, closeError: err };
   }
 
   // ------------------------------------------------------------------ Strecke 3: Achterbahn
@@ -338,7 +342,8 @@
       }
       return {
         start: (lip - nR + N) % N, lip: lip % N, gapEnd: (lip + nG) % N, end: (lip + nG + nL) % N,
-        height: jd.height, landH: jd.landH, gapLen: nG * ds, fog: !!jd.fog, over: !!jd.over, rail: !!jd.rail
+        height: jd.height, landH: jd.landH, gapLen: nG * ds, fog: !!jd.fog, over: !!jd.over, rail: !!jd.rail,
+        pre: Math.round((jd.pre || 0) / ds)            // so viel vor der Rampe gehört beim Zurücksetzen noch dazu (Bahnübergang)
       };
     });
     const bankK = new Float32Array(N).fill(1 / (made.bankRadius || 55));   // Krümmung, auf die die Steilwand abgestimmt ist
@@ -474,8 +479,11 @@
       crossings.push({ x: cx, y: cy, h: hA[bi], low: hA[bj], top: bi, under: bj, radius: R });
     });
     // ---------------- Bahngleis, Abkürzung und Zug
+    /* Das Gleis rechnet in eigenen Achsen: X entlang (x0 bis x1), Y quer (Gleismitte bei rail.y). Liegt es von Westen nach Osten, sind das
+     * x und y der Welt. Mit vert: true läuft X nach Norden und Y nach Westen (gedreht, nicht gespiegelt). toRail rechnet um. */
     const rail = made.rail || null, RAIL_FREE = 6;        // so weit neben der Gleismitte bleibt der Raum unter den Brücken frei
-    if (rail) for (let i = 0; i < N; i++) {
+    const toRail = function (x, y, o) { if (rail.vert) { o.X = y; o.Y = -x; } else { o.X = x; o.Y = y; } return o; };
+    if (rail && !rail.vert) for (let i = 0; i < N; i++) {
       for (let e = 0; e < 2; e++) for (let o = -1; o <= 1; o += 0.25) {
         const k = (i + e) % N;
         if (Math.abs(py[k] + tx[k] * o * hw - rail.y) < RAIL_FREE && hA[k] > 4) span[i] = 1;
@@ -523,6 +531,15 @@
     const TRAIN = { len: 80.5, v: 42, half: 1.5, h: 4.7, at: [9, 25.5, 42, 58.5, 75, 91, 107, 123.5, 139.5, 156, 172], round: 189 };
     let trainAt = null, trainDue = null;
     if (rail) {
+      // Bahnübergänge: X = Mitte, W = halbe Breite der Strasse, s = Weg auf der Strecke (nur wo die Strecke selbst darüberführt)
+      rail.cross = cut ? [{ X: cut.ax + cut.ux * cut.railQ, W: cut.W, s: -1 }] : [];
+      const qa = {}, qb = {};
+      if (!cut) for (let i = 0; i < N; i++) {
+        const k = (i + 1) % N;
+        toRail(px[i], py[i], qa); toRail(px[k], py[k], qb);
+        if ((qa.Y - rail.y) * (qb.Y - rail.y) > 0 || qb.Y === rail.y || hA[i] > 1 || gap[i]) continue;
+        rail.cross.push({ X: (qa.X + qb.X) / 2, W: hw, s: (i + (rail.y - qa.Y) / (qb.Y - qa.Y)) * ds });
+      }
       const wrap = function (t) { return ((t % TRAIN.round) + TRAIN.round) % TRAIN.round; };
       const HIDE = 8, WAY = rail.x1 - rail.x0 + 2 * HIDE + TRAIN.len;
       /* o: on = unterwegs, dir = 1 nach Osten oder -1, x = Spitze, x0 bis x1 = Bereich, den er belegt */
@@ -535,10 +552,10 @@
         o.x0 = o.dir > 0 ? o.x - TRAIN.len : o.x; o.x1 = o.dir > 0 ? o.x : o.x + TRAIN.len;
         return o;
       };
-      /* Wie lange noch, bis der Zug den Übergang belegt (s)? 0 = er ist gerade dort, 99 = lange nicht */
-      const cx = cut ? cut.ax + cut.ux * cut.railQ : 0, near = cut ? cut.W + 1 : 0;
-      trainDue = function (t) {
+      /* Wie lange noch, bis der Zug den Übergang c (Nummer, sonst der erste) belegt (s)? 0 = er ist gerade dort, 99 = lange nicht */
+      trainDue = function (t, c) {
         if (t < 0) return 99;
+        const cr = rail.cross[c || 0], cx = cr.X, near = cr.W + 1;
         t = wrap(t);
         for (let k = 0; k < TRAIN.at.length; k++) {
           const way = k % 2 ? rail.x1 + HIDE - cx - near : cx - near - rail.x0 + HIDE, a = TRAIN.at[k] + way / TRAIN.v, b = a + (TRAIN.len + 2 * near) / TRAIN.v;
@@ -583,7 +600,7 @@
       gap: gap, bank: bank, dirt: dirt, ford: ford, fordLevel: fordLevel, rock: rock, jumps: jumps, loops: loops, loopAt: loopAt, span: span, crossings: crossings, over: over, overs: overs, bankK: bankK, bankHeight: BANK_H, bankSlope: BANK_SLOPE, bankCurv: 1 / (made.bankRadius || 55), closeError: made.closeError || 0,
       hasHeight: jumps.length > 0 || made.banks.length > 0 || hills.length > 0 || loops.length > 0,
       high: hills.length > 0 || loops.length > 0,       // echte Höhenunterschiede: die Kamera von oben fährt mit
-      rail: rail, cut: cut, TRAIN: TRAIN, trainAt: trainAt, trainDue: trainDue,   // Bahngleis, Abkürzung, Zug (sonst null)
+      rail: rail, cut: cut, TRAIN: TRAIN, trainAt: trainAt, trainDue: trainDue, toRail: toRail, overRail: jumps.some(function (j) { return j.rail; }),   // Bahngleis, Abkürzung, Zug (sonst null)
       area: made.area || 0,                             // Testfläche: Radius der Scheibe um (0, 0), sonst 0
       crest: !!made.crest,                              // Kuppen heben das Auto ab, Gefälle beschleunigt
       /* Abstand eines Punkts zur Mittellinie, Index des nächsten Stützpunkts und Richtung nach aussen.

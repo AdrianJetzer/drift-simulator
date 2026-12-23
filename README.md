@@ -46,6 +46,8 @@ sobald eine Taste daran gedrückt wird.
 - **Ton**: V8-Motor, Reifenquietschen, Leitplanke.
 - **Rally-Auto** aus Blender, detailliert (Skript `blender/rally.py`, Modell `models/rally.glb`).
 - **Titelbild** (Home) mit Titelsong. Zur Wahl stehen **Offline** (gegen sechs Computer-Gegner, ohne Verbindung) und **Online** (mit allen, die gerade da sind). Der Haus-Knopf führt zurück.
+- **Zug**: Lok und drei Wagen fahren während des Rennens quer über Rundkurs und Sprungkurs. Auf dem Rundkurs führen Brücken und ein
+  Sprung darüber, die riskante Abkürzung kreuzt das Gleis. Auf dem Sprungkurs muss man zweimal pro Runde über einen Bahnübergang.
 - **Start**: Jedes Spiel beginnt auf dem Rundkurs in der Sicht von hinten.
 - **Ziel-Kicker** auf dem Rundkurs: Sprung über die Ziellinie, auf der Kante liegt dichter Nebel, man springt blind.
 - **Handy und Tablet**: Touch-Steuerung schaltet sich von selbst ein (Lenk-Stick links, Gas und Power-Up rechts), am besten quer halten.

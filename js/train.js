@@ -1,4 +1,5 @@
 /* Drift-Simulator – Bahn auf dem Rundkurs: Gleis, zwei Tunnel, Bahnübergang auf der Abkürzung, Zug (Lok und drei Wagen).
+ * Gebaut wird in den Achsen des Gleises (siehe toRail in track.js), liegt es von Süden nach Norden, wird die ganze Gruppe gedreht.
  * Alles aus einfachen Formen gerechnet, keine Dateien, frei erfunden, ohne Marken. Wo der Zug wann ist, sagt der Fahrplan in track.js
  * (track.trainAt), Zusammenstoss und Ton macht main.js.
  * Koordinaten hier: Physik (x nach rechts, y nach oben), in der Szene X = x, Z = −y. */
@@ -99,11 +100,15 @@
   function build(track, world, tex) {
     const R = track.rail, cut = track.cut, y = R.y, g = new THREE.Group();
     world.add(g);
+    if (R.vert) g.rotation.y = Math.PI / 2;
     const lam = function (o) { return new THREE.MeshLambertMaterial(o); };
-    const cx = cut ? cut.ax + cut.ux * cut.railQ : 0, cw = cut ? cut.W + 0.6 : 0;      // Übergang: Mitte und halbe Breite
+    const crs = R.cross.slice().sort(function (a, b) { return a.X - b.X; });             // Übergänge von x0 nach x1
 
     // ---- Schotterbett, Schwellen, Schienen (am Übergang bündig im Boden)
-    const parts = cut ? [[R.x0 - 12, cx - cw], [cx + cw, R.x1 + 12]] : [[R.x0 - 12, R.x1 + 12]];
+    const parts = [];
+    let from0 = R.x0 - 12;
+    crs.forEach(function (c) { parts.push([from0, c.X - c.W - 0.6]); from0 = c.X + c.W + 0.6; });
+    parts.push([from0, R.x1 + 12]);
     const bedMat = lam({ map: tex('#77716a', 0.5, 256, 40, 21) });
     bedMat.map.repeat.set(60, 1);
     const steel = new THREE.MeshStandardMaterial({ color: 0x9a9fa6, roughness: 0.35, metalness: 0.7 });
@@ -139,7 +144,11 @@
     });
 
     // ---- Abkürzung: Fahrbahn, Randlinien, Leitplanken, Übergang mit Blinklicht
-    let lamps = [], glows = [];
+    const lamps = [], b = collector();
+    const strip = function (p, q, w, h, color, y0) {                                     // liegender Balken von p nach q
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      b.add(new THREE.BoxGeometry(L + 0.03, h, w), color, new THREE.Matrix4().makeRotationY(Math.atan2(q[1] - p[1], q[0] - p[0])).setPosition((p[0] + q[0]) / 2, y0 + h / 2, -(p[1] + q[1]) / 2));
+    };
     if (cut) {
       const n2 = { dist: 0, idx: 0, nx: 0, ny: 0 }, hw = track.width / 2, ox = -cut.uy, oy = cut.ux;
       const P = function (q, u) { return [cut.ax + cut.ux * q + ox * u, cut.ay + cut.uy * q + oy * u]; };
@@ -166,11 +175,7 @@
       const road = new THREE.Mesh(geo, lam({ map: tex('#5a5f66', 0.18, 256, 34, 9), side: THREE.DoubleSide }));
       road.receiveShadow = true; g.add(road);
 
-      const b = collector(), T = 0.35, H = 0.8;
-      const strip = function (p, q, w, h, color, y0) {                                   // liegender Balken von p nach q
-        const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
-        b.add(new THREE.BoxGeometry(L + 0.03, h, w), color, new THREE.Matrix4().makeRotationY(Math.atan2(q[1] - p[1], q[0] - p[0])).setPosition((p[0] + q[0]) / 2, y0 + h / 2, -(p[1] + q[1]) / 2));
-      };
+      const T = 0.35, H = 0.8;
       [-1, 1].forEach(function (f) {
         const a = from(f, false, hw), e = from(f, true, hw);
         let q = a, k = 0;
@@ -180,36 +185,44 @@
           if (r < cut.railQ - 3 || q > cut.railQ + 3) strip(P(q, f * (hq + T / 2)), P(r, f * (hr + T / 2)), T, H, k % 4 < 2 ? 0xd2d6dd : 0xc42a20, 0);
           q = r; k++;
         }
-        // Zebra-Balken vor dem Gleis
-        [-1, 1].forEach(function (s) { for (let z = 0.6; z < cut.W - 0.6; z += 1.5) strip(P(cut.railQ + s * 4.2, f * z), P(cut.railQ + s * 4.2, f * (z + 0.8)), 0.6, 0.012, 0xf4f4ee, 0.045); });
       });
+    }
+    // ---- Bahnübergänge
+    crs.forEach(function (c, n) {
+      const cx = c.X, P = function (d, u) { return [cx + u, y + d]; };                    // d = quer zum Gleis, u = entlang
+      // Zebra-Balken vor dem Gleis
+      [-1, 1].forEach(function (f) { [-1, 1].forEach(function (s) { for (let z = 0.6; z < c.W - 0.6; z += 1.5) strip(P(s * 4.2, f * z), P(s * 4.2, f * (z + 0.8)), 0.6, 0.012, 0xf4f4ee, 0.045); }); });
       // Bohlen und bündige Schienen
-      const x0 = cx - cw, x1 = cx + cw;
+      const x0 = cx - c.W - 0.6, x1 = cx + c.W + 0.6;
       b.box(cx, 0.03, -y, x1 - x0, 0.05, 3.4, 0x3a3029);
       for (let k = 0; k < 9; k++) b.box(cx, 0.058, -y - 1.6 + k * 0.4, x1 - x0, 0.008, 0.05, 0x1f1a16);
       [-0.78, 0.78].forEach(function (z) { b.box(cx, 0.045, -y + z, x1 - x0, 0.06, 0.09, 0xa9aeb5); });
       // Andreaskreuz mit zwei roten Lampen, an allen vier Ecken
       [-1, 1].forEach(function (s) { [-1, 1].forEach(function (f) {
-        const p = P(cut.railQ + s * 5, f * (cut.W + 1.5)), z = -p[1], zf = z - s * 0.12;            // Vorderseite schaut dem entgegen, der auf das Gleis zufährt
+        const p = P(s * 5, f * (c.W + 1.5)), z = -p[1], zf = z - s * 0.12;            // Vorderseite schaut dem entgegen, der auf das Gleis zufährt
         b.box(p[0], 1.9, z, 0.16, 3.8, 0.16, 0xd9dade);
         b.box(p[0], 3.7, zf, 1.9, 0.26, 0.06, 0xf2f2ee, 0.7); b.box(p[0], 3.7, zf, 1.9, 0.26, 0.06, 0xf2f2ee, -0.7);
         b.box(p[0], 3.7, zf - s * 0.035, 0.7, 0.1, 0.02, 0xc42a20, 0.7); b.box(p[0], 3.7, zf - s * 0.035, 0.7, 0.1, 0.02, 0xc42a20, -0.7);
         b.box(p[0], 2.55, zf, 1.5, 0.62, 0.12, 0x15171a);
-        [-0.42, 0.42].forEach(function (dx, k) { [-0.09, 0.09].forEach(function (dz) { lamps.push({ x: p[0] + dx, y: 2.55, z: zf + dz, k: k }); }); });
+        [-0.42, 0.42].forEach(function (dx, k) { [-0.09, 0.09].forEach(function (dz) { lamps.push({ x: p[0] + dx, y: 2.55, z: zf + dz, k: 2 * n + k }); }); });
       }); });
+    });
+    const glows = [], mats = [];
+    if (crs.length) {
       g.add(b.mesh(lam({ vertexColors: true })));
       const cv = document.createElement('canvas'); cv.width = cv.height = 64;
       const c2 = cv.getContext('2d'), gr = c2.createRadialGradient(32, 32, 0, 32, 32, 32);
       gr.addColorStop(0, 'rgba(255,90,60,1)'); gr.addColorStop(0.25, 'rgba(255,40,20,0.6)'); gr.addColorStop(1, 'rgba(255,0,0,0)');
       c2.fillStyle = gr; c2.fillRect(0, 0, 64, 64);
       const glowTex = new THREE.CanvasTexture(cv);
-      const mats = [0, 1].map(function () { return new THREE.MeshBasicMaterial({ color: 0x3a0a08 }); });
-      glows = [0, 1].map(function () { return new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }); });
+      for (let k = 0; k < 2 * crs.length; k++) {                                           // je Übergang zwei Lampen im Wechsel
+        mats.push(new THREE.MeshBasicMaterial({ color: 0x3a0a08 }));
+        glows.push(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+      }
       lamps.forEach(function (q) {
         const l = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10).scale(1, 1, 0.45), mats[q.k]); l.position.set(q.x, q.y, q.z); g.add(l);
         const s = new THREE.Sprite(glows[q.k]); s.position.set(q.x, q.y, q.z); s.scale.set(3.2, 3.2, 1); s.layers.set(1); g.add(s);
       });
-      lamps = mats;
     }
 
     // ---- Zug: Spitze der Lok bei x = 0 der Gruppe, fährt nach +x
@@ -234,15 +247,15 @@
 
     return {
       group: g, train: train,
-      /* z = Lage vom Fahrplan, warn = Blinklicht an, t = Uhr (s) */
+      /* z = Lage vom Fahrplan, warn(c) = Blinkt es am Übergang c (aus rail.cross)?, t = Uhr (s) */
       update: function (z, warn, t) {
         train.position.x = z.x;                         // steht er, wartet er unsichtbar im Tunnel
         train.position.y = 0.44 + (z.on ? 0.012 * Math.sin(t * 31) : 0);
         train.rotation.y = z.dir > 0 ? 0 : Math.PI;
-        if (lamps.length) {
-          const a = warn ? (Math.floor(t * 2.6) % 2) : -1;
-          for (let k = 0; k < 2; k++) { lamps[k].color.setHex(a === k ? 0xff3a20 : 0x3a0a08); glows[k].opacity = a === k ? 0.95 : 0; }
-        }
+        crs.forEach(function (c, n) {
+          const a = warn(c) ? (Math.floor(t * 2.6) % 2) : -1;
+          for (let k = 0; k < 2; k++) { mats[2 * n + k].color.setHex(a === k ? 0xff3a20 : 0x3a0a08); glows[2 * n + k].opacity = a === k ? 0.95 : 0; }
+        });
       }
     };
   }

@@ -90,7 +90,7 @@ Power-Up», «Die Buttons mit Text werden mit Icons dargestellt». Aus fünf Bil
 | `js/glb.js` | Kleiner eigener Lader für `.glb` aus Blender (`DS.loadGLB`) |
 | `js/cars.js` | Das Auto `DS.Cars`: lädt `models/rally.glb`, Ersatzblock, falls das nicht geht |
 | `js/trees.js` | Bäume `DS.Trees`: Laubbaum, Birke, Tanne, Busch |
-| `js/train.js` | Bahn auf dem Rundkurs `DS.Train`: Gleis, Tunnel, Bahnübergang, Lok und drei Wagen |
+| `js/train.js` | Bahn auf Rundkurs und Sprungkurs `DS.Train`: Gleis, Tunnel, Bahnübergang, Lok und drei Wagen |
 | `js/horizon.js` | Horizont `DS.Horizon`: Alpen, Hügel, Stadt |
 | `blender/rally.py` | Baut das Blender-Auto per Skript, schreibt `models/rally.glb` und `blender/rally.blend` |
 | `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Online, Hauptschleife |
@@ -250,9 +250,9 @@ Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.
      einer engen Kurve, weiter vorn ging nicht. Gemessen: Absprung 127–172 km/h, über den Scannern 9–17 m hoch, Landung
      50–100 m nach der Linie, 4–6 m neben der Mitte (die Rampe zeigt 2 Grad schräg). Ohne Lenken aus der Kurve heraus
      landet man auf der Wiese, mit Lenken nicht.
-2. **Sprungkurs**: aus Geraden und Kreisbögen (`pathBuilder`), rund 1940 m (bis v=105 1480 m), mit Höhenprofil:
-   - zwei Sprünge (Rampe 3.2 m hoch, Lücken 22 m und 30 m mit Wassergraben, Landerampe 2.4 m hoch),
-     nötig sind etwa 100 und 120 km/h an der Kante
+2. **Sprungkurs**: aus Geraden und Kreisbögen (`pathBuilder`), rund 2006 m (bis v=105 1480 m), mit Höhenprofil und Bahngleis (siehe «Zug auf dem Sprungkurs»):
+   - zwei Sprünge (Rampe 3.2 m hoch, Lücken je 22 m mit Wassergraben, Landerampe 2.4 m hoch),
+     nötig sind etwa 100 km/h an der Kante
    - Steilwand: 180 Grad, Radius 55 m, aussen 50° steil und 12.9 m hoch, Querschnitt parabelförmig
    - Ausbau nach einer Skizze des Benutzers (v=106): nach der Doppel-Haarnadel am Boden durch die Mitte mit zwei leichten
      Kurven, lange Linkskurve (266 Grad) zurück nach links unten, dort **Sprung über die eigene Strecke** (Rampe 4 m, Lücke 33 m,
@@ -412,12 +412,27 @@ Auf Wunsch «der Horizont ist noch etwas leer … hügel / berge / skylines». A
   Bauen 42 ms beim Laden. Auf einem echten Handy nicht gemessen.
 - Verworfene Vorschläge: nur Hügel, nur Alpen, nur Skyline, Tafelberge, Hügel mit Windrädern.
 
-## Zug und Abkürzung (`js/track.js`, `js/train.js`, `trainStep` in `js/main.js`, v=123)
+## Zug auf dem Sprungkurs (v=126)
+
+Wunsch mit Skizze: «jetzt bauen wir den geilen Zug auch in der zweiten Strecke ein. hier geht die Strecke aber nie über den Zug, also keine
+Brücken. Man muss also glück haben … Die Rampe kommt also unmittelbar immer nach dem Bahnübergang.»
+
+- Gleis von Süden nach Norden bei x = 304, zwei ebene Übergänge über die ganze Strassenbreite (Start-Ziel-Gerade und Gegengerade). Die Rampen
+  beginnen 6 m dahinter. Er schrieb, der untere Sprung müsse nach links. Das ging nicht auf (unten fährt man nach rechts, oben nach links, der
+  Zug muss zwischen den Schleifen durch), darum liegt er weiter rechts und die Mitte ist 34 m breiter (Strecke jetzt rund 2006 m).
+- `rail.vert`: Gleisachsen X entlang, Y quer, `track.toRail(x, y, o)` rechnet um, `train.js` dreht die ganze Gruppe. `rail.cross` = Übergänge
+  `{X, W, s}`, `trainDue(t, c)` je Übergang. `track.overRail` = Sprung über das Gleis (nur Rundkurs). `jumps[].pre` = 14 m vor der Rampe gehören beim
+  Zurücksetzen dazu, sonst stünde man nach einem Zugtreffer ohne Anlauf auf dem Gleis.
+- Lücke oben 22 statt 30 m, damit man nach dem Warten vor dem Gleis noch hinüberkommt (Wahl von Claude). Gemessen: aus dem Stand 8 m vor dem Gleis 100 km/h an der Kante, das reicht.
+- Gegner (`railPlan` in `bots.js`) warten 45 m vor dem Gleis, wenn der Zug kommt, 12 % je Übergang schauen nicht. 252 Runden: 1 Treffer.
+- Prüfen im Offline-Modus: Der Raum verbindet sich nach dem Trennen selbst neu und stellt den Rundkurs ein, vorher `DS.Room.offline` ersetzen.
+
+## Zug und Abkürzung auf dem Rundkurs (`js/track.js`, `js/train.js`, `trainStep` in `js/main.js`, v=123)
 
 Wunsch mit Skizze: «Wir bauen einen Zug ein, der durchfährt, während dem Spiel … die Strecke geht an den Stellen, wo sich der Zug kreuzt,
 drüber (Brücke) … von beiden Seiten, eine Lok und zwei Wagons», dazu «Abkürzung ist riskant, denn sie geht beim Bahngleis drüber! Keine Brücke».
 
-- Nur Rundkurs. Gleis gerade von Westen nach Osten (`rail.y` = 183), Tunnel bei x = −95 und 470. Drei Brücken, 6.2 m hoch: `RAMPS` in
+- Gleis gerade von Westen nach Osten (`rail.y` = 183), Tunnel bei x = −95 und 470. Drei Brücken, 6.2 m hoch: `RAMPS` in
   `classic()` aus den gemessenen Kreuzungen, `track.span` markiert die Brücken (Raum 6 m neben dem Gleis frei).
 - Vierte Kreuzung oben links = Sprung über das Gleis (Wunsch: «die letzte Brücke oben links ist natürlich ein gap jump :)»): `jumps` mit `rail: true`,
   Rampe 1.2 m, Lücke 14 m, Landung im Gefälle, davor und danach gerade (Strecke dort umgezogen). Gemessen: reicht ab rund 80 km/h, bis 160 landet
@@ -961,6 +976,7 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
+- Zug auf dem Sprungkurs (v=126): auf dem Server geprüft, Rückmeldung vom Benutzer fehlt noch.
 - Zug und Abkürzung (v=121): vom Benutzer lokal gefahren («wahnsinn!!»). Sprung über das Gleis, dichterer Fahrplan, leisere Hupe, dritter Wagen (v=123), Nebelfetzen (v=124):
   auf dem Server geprüft, eine Rückmeldung von ihm fehlt noch.
 - Hänger von rund 40 ms, wenn das Auto-Material «Rot» im Rennen zum ersten Mal neu übersetzt wird (schon in v=120, Auslöser nicht gesucht).
@@ -971,7 +987,7 @@ muss die Versionsnummer erhöhen und migrieren.
 - Turbo und Sperre für Platz 1 (v=112): vom Benutzer noch nicht gefahren.
 - Computer-Gegner (v=110): auf dem Server geprüft, zur Schwierigkeit fehlt eine Rückmeldung. Rempler (v=111): vom Benutzer gutgeheissen («Passt so»).
 - Sprungkurs-Ausbau (v=106): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
-- Stand v=125 ist auf dem Server (23.12.2026), mit Zug, Abkürzung, Sprung über das Gleis, Nebelfetzen, Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+- Stand v=126 ist auf dem Server (23.12.2026), mit Zug auf Rundkurs und Sprungkurs, Abkürzung, Sprung über das Gleis, Nebelfetzen, Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
   (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
