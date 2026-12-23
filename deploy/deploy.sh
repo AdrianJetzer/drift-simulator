@@ -8,8 +8,8 @@ ZIEL=/srv/drift-simulator
 cd "$(dirname "$0")/.."
 
 ssh "$SERVER" "mkdir -p $ZIEL/site.neu $ZIEL/relay && rm -rf $ZIEL/site.neu/*"
-# Nur das Spiel selbst: index.html, js/, models/ und vendor/
-COPYFILE_DISABLE=1 tar -czf - --exclude .DS_Store index.html js models vendor | ssh "$SERVER" "tar -xzf - -C $ZIEL/site.neu"
+# Nur das Spiel selbst: index.html, admin/, js/, models/ und vendor/
+COPYFILE_DISABLE=1 tar -czf - --exclude .DS_Store index.html admin js models vendor | ssh "$SERVER" "tar -xzf - -C $ZIEL/site.neu"
 
 # Online-Dienst und Caddy nur neu starten, wenn sich ihre Datei geändert hat (ein Neustart trennt alle Fahrer kurz)
 ALT=$(ssh "$SERVER" "for f in relay/relay.js Caddyfile; do sha256sum $ZIEL/\$f 2>/dev/null | cut -c1-16 || echo fehlt; done")

@@ -1,21 +1,22 @@
 /* Drift-Simulator – Online-Dienst. Reicht die Lage jedes Autos an alle anderen auf derselben Strecke weiter.
- * Er prüft Form und Menge der Meldungen und führt je Strecke die Rennuhr (siehe «Rennen»), Fahrphysik rechnet er nicht.
+ * Er prüft Form und Menge der Meldungen und führt die Rennuhr samt Streckenwahl (siehe «Rennen»), Fahrphysik rechnet er nicht.
  * Node ohne Pakete, eigener kleiner WebSocket-Code.
  * Starten: node relay.js (Port 8378, oder PORT). Erlaubte Seiten: ORIGINS, durch Kommas getrennt.
  *
  * Meldungen (JSON, Text):
- *   an den Dienst: hi {name, track, r: 1 (kann Rennen)} · lp {lap, ms} (Runde fertig, Zeit seit dem Start) · tr {track} · nm {name} · s {d: Zahlen} (Lage, rund 20-mal pro Sekunde)
+ *   an den Dienst: hi {name, track, r: 2 (Stand des Spiels)} · lp {lap, ms} (Runde fertig, Zeit seit dem Start)
+ *                  pk {k: Strecke} (Stimme bei der Streckenwahl) · ab {on: 0/1} (Rennen abbrechen) · tr {track} (Testfläche oder zurück zum Rennen) · nm {name} · s {d: Zahlen} (Lage, rund 20-mal pro Sekunde)
  *                  fx {k, d: Zahlen} (Ereignis, zum Beispiel eine abgefeuerte Rakete)
  *   vom Dienst:    me {i, c} (eigene Nummer und Farbe) · roster {list} · join {i, n, c} · bye {i} · nm {i, n}
  *                  s {i, d} · fx {i, k, d} · full {} (Strecke voll)
- *                  race {k: Strecke, p, l, no, r, w, res} (Stand des Rennens, siehe raceMsg) */
+ *                  race {k: Strecke, p, l, no, r, w, res, v, ab} (Stand des Rennens, siehe raceMsg) */
 'use strict';
 const http = require('http');
 const crypto = require('crypto');
 
 const PORT = +process.env.PORT || 8378;
 const ORIGINS = (process.env.ORIGINS || 'http://localhost:8377,http://127.0.0.1:8377').split(',').map(function (s) { return s.trim(); });
-const TRACKS = 4, FREE_TRACK = 3, MAX_TRACK = 16, MAX_ALL = 64;
+const RACE_TRACKS = 3, FREE_TRACK = 3, MAX_TRACK = 16, MAX_ALL = 64;
 // FREE_TRACK: Testfläche, dort wird frei gefahren, ohne Rennen
 const MAX_MSG = 700;                 // Bytes je Meldung
 const RATE = 40, BURST = 80;         // Meldungen je Sekunde und Vorrat
@@ -41,7 +42,7 @@ server.on('upgrade', function (req, sock) {
   const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
   sock.setNoDelay(true);
-  const c = { id: nextId++, sock: sock, buf: Buffer.alloc(0), track: -1, name: 'Fahrer', color: 0, tokens: BURST, t: Date.now(), alive: true, gone: false, race: false, prog: 0 };
+  const c = { id: nextId++, sock: sock, buf: Buffer.alloc(0), track: -1, name: 'Fahrer', color: 0, tokens: BURST, t: Date.now(), alive: true, gone: false, old: false, prog: 0 };
   c.color = freeColor();
   clients.add(c);
   log('verbunden', c.id, 'jetzt', clients.size);
@@ -115,35 +116,44 @@ function peers(c) { const out = []; clients.forEach(function (o) { if (o !== c &
 function toPeers(c, text) { peers(c).forEach(function (o) { send(o, text); }); }
 
 // ---------------------------------------------------------------- Rennen
-/* Je Strecke ein Rennen nach dem anderen: Countdown, Rennen über LAPS Runden (höchstens RACE_MS oder bis alle im Ziel sind),
- * Ergebnis, dann der nächste Countdown. Wer während des Rennens dazukommt, steht nicht auf der Startliste (Lobby) und
- * fährt ab dem nächsten Countdown mit. Wer im Countdown kommt, darf noch mitfahren. Leere Strecken ruhen. */
+/* Alle fahren im selben Rennen, eines nach dem anderen: Countdown, Rennen über LAPS Runden (höchstens RACE_MS oder bis alle im
+ * Ziel sind), dann Ergebnis und Streckenwahl («pick»), dann der nächste Countdown auf der gewählten Strecke.
+ * Wählen dürfen alle, auch wer in der Lobby wartet. Es gewinnt die Strecke mit den meisten Stimmen, bei Gleichstand das Los,
+ * ohne Stimme bleibt die Strecke. Haben alle gewählt, geht es sofort weiter.
+ * Abbruch: Haben alle, die noch fahren, «Rennen abbrechen» gedrückt, kommt sofort die Streckenwahl.
+ * Wer während des Rennens dazukommt, steht nicht auf der Startliste (Lobby) und fährt ab dem nächsten Countdown mit.
+ * Wer im Countdown kommt, darf noch mitfahren. Ist niemand da, ruht alles und es gilt wieder der Rundkurs. */
 const LAPS = 3;
-const COUNT_MS = +process.env.COUNT_MS || 6000, RACE_MS = +process.env.RACE_MS || 180000, RESULT_MS = +process.env.RESULT_MS || 9000;
+const COUNT_MS = +process.env.COUNT_MS || 6000, RACE_MS = +process.env.RACE_MS || 180000, PICK_MS = +process.env.PICK_MS || 15000;
+const PICK_END_MS = 1200;            // nach der letzten Stimme noch kurz zeigen, was gewonnen hat
 const MIN_LAP_MS = process.env.MIN_LAP_MS === undefined ? 15000 : +process.env.MIN_LAP_MS;   // schneller geht keine Runde
-const rooms = [];
-for (let k = 0; k < TRACKS; k++) rooms.push({ track: k, phase: 'idle', no: 0, end: 0, start: 0, racers: new Map(), res: [] });
+const room = { track: 0, phase: 'idle', no: 0, end: 0, start: 0, racers: new Map(), res: [], votes: new Map(), aborted: false, quiet: 0 };
 
-function members(room) { const out = []; clients.forEach(function (c) { if (c.race && !c.gone && c.track === room.track) out.push(c); }); return out; }
-function raceMsg(room) {
-  const r = [];
-  room.racers.forEach(function (q, id) { r.push([id, q.laps, q.ms, q.slot]); });
-  return JSON.stringify({ t: 'race', k: room.track, p: room.phase, l: Math.max(0, room.end - Date.now()), no: room.no, r: r,   // r: [Nummer, Runden, Zielzeit, Startplatz]
-    w: members(room).filter(function (c) { return !room.racers.has(c.id); }).length, res: room.phase === 'result' ? room.res : [] });
+const inRace = function (c) { return c.track >= 0 && c.track !== FREE_TRACK; };
+function members() { const out = []; clients.forEach(function (c) { if (!c.gone && inRace(c)) out.push(c); }); return out; }
+function counts() { const v = new Array(RACE_TRACKS).fill(0); room.votes.forEach(function (k) { v[k]++; }); return v; }
+function raceMsg() {
+  const r = [], list = members();
+  room.racers.forEach(function (q, id) { r.push([id, q.laps, q.ms, q.slot, q.stop ? 1 : 0]); });   // [Nummer, Runden, Zielzeit, Startplatz, will abbrechen]
+  const o = { t: 'race', k: room.track, p: room.phase, l: Math.max(0, room.end - Date.now()), no: room.no, r: r,
+    w: list.filter(function (c) { return !room.racers.has(c.id); }).length };
+  if (room.phase === 'pick') { o.res = room.res; o.v = counts(); o.n = list.length; o.ab = room.aborted ? 1 : 0; }   // v: Stimmen je Strecke, n: Wähler
+  return JSON.stringify(o);
 }
-function tellRace(room) { const m = raceMsg(room); members(room).forEach(function (c) { send(c, m); }); }
-function startCountdown(room) {
-  const list = members(room);
-  if (!list.length) { room.phase = 'idle'; room.racers.clear(); return; }
+function tellRace() { const m = raceMsg(); members().forEach(function (c) { send(c, m); }); }
+function startCountdown() {
+  const list = members();
+  room.votes.clear();
+  if (!list.length) { room.phase = 'idle'; room.track = 0; room.res = []; room.racers.clear(); return; }
   // Startplätze: der Sieger des letzten Rennens startet hinten, Neue ganz hinten
   const last = room.res.map(function (q) { return q.i; });
   const rank = function (c) { const k = last.indexOf(c.id); return k < 0 ? 1000 + c.id : last.length - k; };
   list.sort(function (a, b) { return rank(a) - rank(b); });
-  room.racers = new Map(list.map(function (c, k) { c.prog = 0; return [c.id, { laps: 0, ms: 0, slot: k }]; }));
+  room.racers = new Map(list.map(function (c, k) { c.prog = 0; return [c.id, { laps: 0, ms: 0, slot: k, stop: false }]; }));
   room.phase = 'count'; room.no++; room.end = Date.now() + COUNT_MS;
-  tellRace(room);
+  tellRace();
 }
-function endRace(room) {
+function startPick(aborted) {
   const res = [];
   clients.forEach(function (c) {
     const q = room.racers.get(c.id);
@@ -151,76 +161,100 @@ function endRace(room) {
   });
   res.sort(function (a, b) { return a.ms && b.ms ? a.ms - b.ms : a.ms ? -1 : b.ms ? 1 : b.prog - a.prog; });
   res.forEach(function (q) { delete q.prog; });
-  room.res = res;
-  room.phase = 'result'; room.end = Date.now() + RESULT_MS;
-  tellRace(room);
+  room.res = res; room.aborted = aborted; room.votes.clear();
+  room.phase = 'pick'; room.end = Date.now() + PICK_MS;
+  tellRace();
+}
+function endPick() {
+  const v = counts(), max = Math.max.apply(null, v);
+  if (max > 0) {
+    const best = v.map(function (n, k) { return n === max ? k : -1; }).filter(function (k) { return k >= 0; });
+    const k = best[Math.floor(Math.random() * best.length)];
+    if (k !== room.track) {
+      room.track = k;
+      members().forEach(function (c) { c.track = k; });
+      room.quiet = Date.now() + 500;                   // Lagen von der alten Strecke, die noch unterwegs sind, nicht weitergeben
+    }
+  }
+  startCountdown();
 }
 function raceTick() {
-  const now = Date.now();
-  rooms.forEach(function (room) {
-    if (room.track === FREE_TRACK) return;
-    if (room.phase === 'idle') { if (members(room).length) startCountdown(room); return; }
-    if (!room.racers.size && room.phase !== 'result') { startCountdown(room); return; }   // alle Fahrer weg: die Lobby ist dran
-    if (room.phase === 'count' && now >= room.end) {
-      room.phase = 'race'; room.start = now; room.end = now + RACE_MS;
-      tellRace(room);
-    } else if (room.phase === 'race') {
-      const open = Array.from(room.racers.values()).some(function (q) { return !q.ms; });
-      if (!open || now >= room.end) endRace(room);
-    } else if (room.phase === 'result' && now >= room.end) startCountdown(room);
-  });
+  const now = Date.now(), list = members();
+  if (room.phase === 'idle') { if (list.length) startCountdown(); return; }
+  if (!list.length) { startCountdown(); return; }      // niemand mehr da: ruhen
+  if (room.phase === 'pick') {
+    if (list.every(function (c) { return room.votes.has(c.id); }) && room.end > now + PICK_END_MS) { room.end = now + PICK_END_MS; tellRace(); }
+    if (now >= room.end) endPick();
+    return;
+  }
+  if (!room.racers.size) { startCountdown(); return; }  // alle Fahrer weg: die Lobby ist dran
+  const open = Array.from(room.racers.values()).filter(function (q) { return !q.ms; });
+  if (open.length && open.every(function (q) { return q.stop; })) { startPick(true); return; }
+  if (room.phase === 'count' && now >= room.end) {
+    room.phase = 'race'; room.start = now; room.end = now + RACE_MS;
+    tellRace();
+  } else if (room.phase === 'race' && (!open.length || now >= room.end)) startPick(false);
 }
 setInterval(raceTick, 100);
 function raceJoin(c) {
-  if (!c.race || c.track < 0 || c.track === FREE_TRACK) return;
-  const room = rooms[c.track];
   c.prog = 0;
   if (room.phase === 'count') {                        // fester Startplatz: der erste, auf dem niemand steht (auch wenn vorher jemand ging)
     const used = Array.from(room.racers.values()).map(function (q) { return q.slot; });
     let slot = 0;
     while (used.indexOf(slot) >= 0) slot++;
-    room.racers.set(c.id, { laps: 0, ms: 0, slot: slot });
+    room.racers.set(c.id, { laps: 0, ms: 0, slot: slot, stop: false });
   }
-  if (room.phase === 'idle') startCountdown(room); else tellRace(room);
+  if (room.phase === 'idle') startCountdown(); else tellRace();
 }
-function raceLeave(c, track) {
-  if (track < 0) return;
-  const room = rooms[track];
-  room.racers.delete(c.id);
-  if (room.phase !== 'idle') tellRace(room);
+function raceLeave(c) {
+  room.racers.delete(c.id); room.votes.delete(c.id);
+  if (room.phase !== 'idle') tellRace();
 }
 function raceLap(c, m) {
-  const room = c.track >= 0 && rooms[c.track], q = room && room.racers.get(c.id);
+  const q = room.racers.get(c.id);
   if (!q || room.phase !== 'race' || q.ms || m.lap !== q.laps + 1) return;
   const past = Date.now() - room.start;
   if (past < MIN_LAP_MS * m.lap) return;
   q.laps = m.lap;
   // Zielzeit misst das Spiel des Fahrers (ohne Verzögerung des Netzes), sie muss aber zur Uhr hier passen
   if (q.laps >= LAPS) q.ms = typeof m.ms === 'number' && Math.abs(m.ms - past) < 2500 ? Math.max(1, Math.round(m.ms)) : past;
-  tellRace(room);
+  tellRace();
 }
-function mayDrive(c) { return !c.race || c.track === FREE_TRACK || (c.track >= 0 && rooms[c.track].racers.has(c.id)); }   // aus der Lobby kommt nichts auf die Strecke
+function racePick(c, m) {
+  if (room.phase !== 'pick' || !inRace(c) || !(m.k >= 0 && m.k < RACE_TRACKS && m.k === Math.floor(m.k)) || room.votes.get(c.id) === m.k) return;
+  room.votes.set(c.id, m.k);
+  tellRace();
+}
+function raceAbort(c, m) {
+  const q = room.racers.get(c.id), on = m.on === 1;
+  if (!q || q.ms || q.stop === on || (room.phase !== 'race' && room.phase !== 'count')) return;
+  q.stop = on;
+  tellRace();
+}
+function mayDrive(c) { return c.track === FREE_TRACK || (inRace(c) && room.racers.has(c.id) && Date.now() > room.quiet); }   // aus der Lobby kommt nichts auf die Strecke
 
+/* track: Testfläche oder irgendeine andere Zahl für das gemeinsame Rennen, dessen Strecke bestimmt der Dienst */
 function join(c, track) {
   if (c.track >= 0) toPeers(c, JSON.stringify({ t: 'bye', i: c.id }));
-  const old = c.track;
+  const was = inRace(c);
   c.track = -1;
-  raceLeave(c, old);
-  if (!(track >= 0 && track < TRACKS && track === Math.floor(track))) return;
+  if (was) raceLeave(c);
+  if (typeof track !== 'number') return;
+  const to = track === FREE_TRACK ? FREE_TRACK : room.track;
   let n = 0;
-  clients.forEach(function (o) { if (o.track === track) n++; });
-  if (n >= MAX_TRACK) { send(c, '{"t":"full"}'); return; }
-  c.track = track;
+  clients.forEach(function (o) { if (o.track === to) n++; });
+  if (c.old || n >= MAX_TRACK) { send(c, '{"t":"full"}'); return; }
+  c.track = to;
   send(c, JSON.stringify({ t: 'roster', list: peers(c).map(function (o) { return { i: o.id, n: o.name, c: o.color }; }) }));
   toPeers(c, JSON.stringify({ t: 'join', i: c.id, n: c.name, c: c.color }));
-  raceJoin(c);
+  if (inRace(c)) raceJoin(c);
 }
 
 function onMessage(c, m) {
   switch (m.t) {
     case 'hi':
       c.name = cleanName(m.name) || 'Fahrer';
-      c.race = m.r === 1;
+      c.old = m.r !== 2;                               // Seite noch vom Stand vor der Streckenwahl offen: fährt allein, bis sie neu geladen wird
       send(c, JSON.stringify({ t: 'me', i: c.id, c: c.color }));
       join(c, m.track);
       break;
@@ -233,6 +267,12 @@ function onMessage(c, m) {
       break;
     case 'lp':
       raceLap(c, m);
+      break;
+    case 'pk':
+      racePick(c, m);
+      break;
+    case 'ab':
+      raceAbort(c, m);
       break;
     case 's': {
       const d = numbers(m.d, 24);
@@ -254,7 +294,7 @@ function drop(c) {
   if (c.track >= 0) toPeers(c, JSON.stringify({ t: 'bye', i: c.id }));
   c.gone = true;
   clients.delete(c);
-  raceLeave(c, c.track);
+  if (inRace(c)) raceLeave(c);
   log('getrennt', c.id, 'jetzt', clients.size);
 }
 

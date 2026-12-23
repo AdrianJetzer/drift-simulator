@@ -40,7 +40,7 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 
 Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io/ (http leitet auf https um).
 
-- Aktualisieren: `sh deploy/deploy.sh` im Projektordner. Das kopiert `index.html`, `js/`, `models/` und `vendor/` nach
+- Aktualisieren: `sh deploy/deploy.sh` im Projektordner. Das kopiert `index.html`, `admin/`, `js/`, `models/` und `vendor/` nach
   `/srv/drift-simulator/site` (per SSH als `root@2.29.223.205`) und startet den Container, falls nötig.
   Nur auf Wunsch des Benutzers ausführen, der Stand ist danach sofort öffentlich.
 - Auf dem Server liefert ein eigener kleiner Caddy-Container die Dateien aus (`deploy/server/compose.yaml`,
@@ -53,11 +53,19 @@ Das Spiel läuft öffentlich unter https://drift-simulator.2-29-223-205.sslip.io
   Sicherung des Stands davor in `Caddyfile.vor-drift`. Diese Datei gehört auch anderen Projekten:
   nur in die bestehende Datei schreiben (gleiche Inode), vorher `caddy validate`, dann `caddy reload`.
 
+## Einstellungen nur unter `/admin`
+
+Wunsch: «die Einstellungen (der Button) ist nur noch verfügbar wenn man auf die url noch mit "/admin" geht». `admin/index.html`
+leitet auf `/?admin` um, `ADMIN` in `main.js` setzt `body.admin`. Ohne das: kein Knopf, keine Taste H, und gespeicherte eigene
+Fahrwerte oder der Simulationsmodus gelten nicht (sie bleiben im Speicher). Kein Passwortschutz. Unter `/admin` ist der Knopf
+auch auf dem Handy da. Kamera «Übersicht», Streckenknopf, Taste T und Share sind entfernt (Wunsch).
+
 ## Dateien
 
 | Datei | Inhalt |
 |---|---|
 | `index.html` | Layout, CSS, HUD, Panel mit Reglern, Knöpfe |
+| `admin/index.html` | Leitet `/admin` auf `/?admin` um |
 | `js/params.js` | Regler, Standardwerte und Voreinstellungen beider Modi (`DS.MODES`, `DS.defaults`, `DS.derive`) |
 | `js/arcade.js` | Arcade-Fahrmodell `DS.Arcade` (Standard) |
 | `js/physics.js` | Simulationsmodell `DS.Physics` (Einspurmodell mit Reifenkurve) |
@@ -225,6 +233,7 @@ Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.
    ein Kreis mit Radius 200 m, die halbe Breite auch 200 m, so rechnet alles wie auf jeder Strecke. Leitplanke nur aussen.
    `buildArea()`: Linien alle 20 m (alle 100 m kräftiger), gelbe Kreise mit 25, 50 und 100 m Radius um die Mitte. Keine
    Pfützen, Platten und Runden. Online fährt man dort frei, ohne Rennen (`FREE_TRACK` in `relay.js`).
+   Nur über den Knopf «Testfläche» zuoberst in den Einstellungen (`/admin`), derselbe Knopf führt zurück zum Rennen.
 
    Zur Achterbahn: Die Grundhöhe steht als Stützpunkte `[Weg, Höhe]` in `hills`, dazwischen weiche Übergänge.
    `crest: true` schaltet für diese Strecke das Abheben an Kuppen und das Gefälle ein (siehe unten).
@@ -405,7 +414,7 @@ Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen
   81 km/h auf ein stehendes Auto, danach 29 km/h, das andere rund 3 m weitergeschoben, kein Durchdringen.
   Streifen mit 107 km/h kostet rund 10 km/h. Mit zwei echten Fahrern noch nicht gefahren.
 - Panel «Online»: Name (`ui.name`, gespeichert, sonst «Fahrer NN»). HUD-Zeile «Online»: allein, n Fahrer, offline.
-  Streckenwechsel meldet sich beim Dienst um, dort sieht man nur die Fahrer derselben Strecke.
+  Alle im Rennen sehen sich, wer auf der Testfläche ist, sieht nur die Fahrer dort.
 - Gemessen: lokal mit 0–45 ms zufälligem Verzug je Meldung fährt ein fremdes Auto gleichmässig (30 m/s, ±2 %).
   Auf dem Server über wss: grösster Tempo-Sprung zwischen zwei Bildern 1.5 m/s. Mit zwei echten Fahrern über
   verschiedene Netze nicht geprüft.
@@ -461,14 +470,22 @@ Auf Wunsch: «wir fahren Rennen auf drei Runden / kommt ein neuer Spieler rein, 
 Lobby / ein Rennen geht fix maximal 3 Minuten, oder bis alle Fahrer im Ziel sind / nach drei Minuten started immer ein neues
 Rennen / die in der Lobby dürfen jetzt mitfahren».
 
-- Die Uhr führt der Online-Dienst, je Strecke ein eigenes Rennen (`rooms`): `count` (6 s Countdown) → `race` (3 Runden,
-  höchstens 180 s oder bis alle im Ziel sind) → `result` (9 s Ergebnis) → nächster Countdown. Leere Strecke: `idle`.
-  Sind alle Fahrer weg, startet die Lobby sofort. Zeiten zum Prüfen über Umgebungsvariablen: `COUNT_MS`, `RACE_MS`,
-  `RESULT_MS`, `MIN_LAP_MS`.
-- Meldung «race» an alle bei jeder Änderung: `{k: Strecke (veraltete Meldungen nach einem Streckenwechsel ignoriert das Spiel,
-  sonst kam auf der Testfläche ein Countdown), p: Phase, l: Restzeit ms, no, r: [[Nummer, Runden, Zielzeit, Startplatz]], w: Zahl in der
-  Lobby, res: Ergebnis}`. Das Spiel meldet «lp» `{lap, ms}` je Runde. Der Dienst nimmt Runden nur der Reihe nach und nicht
+- Seit v=104 fahren alle im **selben** Rennen (`room`, vorher eines je Strecke), damit alle zusammen wählen können. Die Uhr
+  führt der Online-Dienst: `count` (6 s Countdown) → `race` (3 Runden, höchstens 180 s oder bis alle im Ziel sind) → `pick`
+  (15 s Ergebnis und Streckenwahl) → nächster Countdown. Niemand da: `idle`, danach wieder Rundkurs. Sind alle Fahrer weg,
+  startet die Lobby sofort. Zeiten zum Prüfen: `COUNT_MS`, `RACE_MS`, `PICK_MS`, `MIN_LAP_MS`.
+- Streckenwahl (Wunsch: «immer wenn ein Rennen endet kommt ein Auswahl Dialog, wo man die Strecke wählen kann»): `#racePick`,
+  drei Karten mit Umriss, darüber das Ergebnis. Alle wählen, auch die Lobby (`pk`), umentscheiden geht. Meiste Stimmen
+  gewinnen, bei Gleichstand das Los, ohne Stimme bleibt die Strecke. Haben alle gewählt, geht es nach 1.2 s weiter. Maus, Touch,
+  Pfeile und Enter, 1/2/3, Steuerkreuz und ✕ (nicht die Leertaste, mit der schiesst man). Regeln und Dauer sind Wahl von Claude.
+- «Rennen abbrechen» (`#btnAbort`, Wunsch: «wenn ALLE im Rennen den gedrückt haben, kommt wieder der Strecken-Auswahl
+  Dialog»): Meldung `ab`, nochmals drücken nimmt es zurück. Es zählen nur Fahrer, die noch nicht im Ziel sind. Wer geht, zählt nicht mehr.
+- Ohne Online-Dienst (`solo`): Nach drei Runden oder «Rennen abbrechen» kommt dieselbe Wahl, ohne Uhr.
+- Meldung «race» an alle bei jeder Änderung: `{k: Strecke, p: Phase, l: Restzeit ms, no, r: [[Nummer, Runden, Zielzeit, Startplatz,
+  will abbrechen]], w: Zahl in der Lobby, res: Ergebnis, v: Stimmen je Strecke, n: Wähler, ab: abgebrochen}`. Das Spiel folgt der
+  Strecke `k` (`setTrack(k, true)`). Es meldet «lp» `{lap, ms}` je Runde. Der Dienst nimmt Runden nur der Reihe nach und nicht
   schneller als 15 s je Runde an. Zielzeit misst das Spiel, höchstens 2.5 s neben der Uhr des Diensts.
+- `hi` trägt den Stand `r: 2`. Noch offene ältere Seiten bekommen «full» und fahren allein, bis sie neu geladen werden.
 - Wer im Countdown kommt, darf noch mit. Startplätze: vier nebeneinander, vorne 30 m nach der Linie (`raceGrid`). Der
   Sieger startet hinten, Neue ganz hinten (Wahl von Claude, ebenso Countdown und Ergebnisdauer).
 - Nie auf ein stehendes Auto (Wunsch: «wenn neue Autos ins Rennen kommen, dann bitte nicht dort, wo schon eins steht»):
@@ -483,7 +500,6 @@ Rennen / die in der Lobby dürfen jetzt mitfahren».
 - Anzeige: Lobby als grosser Dialog in der Mitte (`#raceLobby`, eine Zeile in der Leiste war ihm zu unauffällig),
   sonst Leiste unten (Runde, Platz, Restzeit), Countdown gross, Rangliste links (nicht auf dem Handy und unter 760 px
   Höhe), Ergebnis in der Mitte. Platz aus Runden und Weg (`myProg`, geht als 15. Wert in der Lage mit, Merker 16 = im Ziel).
-- Ohne Online-Dienst fährt man frei wie vorher.
 - «Zurück zum Start» (Knopf, Taste R, Options) hat der Benutzer entfernen lassen. `resetCar()` braucht das Spiel selbst
   weiter (Startaufstellung, Streckenwechsel), zum Prüfen `DS.app.reset()`.
 - Geprüft: Dienst mit fünf künstlichen Fahrern (13 Fälle), Spiel lokal mit zwei künstlichen Fahrern: Countdown, drei Runden
@@ -773,7 +789,8 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=103 ist auf dem Server (23.12.2026), mit Online-Rennen: Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
+- Stand v=104 ist auf dem Server (23.12.2026), mit Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+  (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
   Lichtshow ausgebaut. Danach Geändertes ist nur lokal.

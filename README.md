@@ -28,10 +28,10 @@ sobald eine Taste daran gedrückt wird.
 | Handbremse (nur Simulation) | ✕ oder R1 | Shift |
 | Rakete abfeuern | □ | Leertaste |
 | Kamera wechseln | △ | C |
-| Strecke wechseln | Share | T |
+| Strecke wählen (nach dem Rennen) | Steuerkreuz und ✕ | Pfeiltasten und Enter, oder 1 / 2 / 3 |
 | Ton an/aus | | M |
 | Vollbild ein/aus | | F |
-| Panel ausblenden | | H |
+| Einstellungen ein/aus (nur unter `/admin`) | | H |
 
 ## Was drin ist
 
@@ -39,7 +39,8 @@ sobald eine Taste daran gedrückt wird.
 - **Drei Strecken**: Rundkurs, Sprungkurs mit zwei Sprüngen über Wassergräben und einer Steilwand, und die Achterbahn
   mit steilem Kicker, Anstieg im S auf eine obere Ebene, Steilwand, einer Brücke über die eigene Strecke, einem Kicker
   am höchsten Punkt, einer Doppelwelle und einem Wassergraben.
-- **Drei Kameras**: von oben, von hinten, Übersicht.
+- **Zwei Kameras**: von oben, von hinten.
+- **Einstellungen**: nur unter `/admin`, zum Beispiel http://localhost:8377/admin.
 - **Leitplanken** rundum, das Auto kann die Strecke nicht verlassen.
 - **Ton**: V8-Motor, Reifenquietschen, Leitplanke.
 - **Rally-Auto** aus Blender, detailliert (Skript `blender/rally.py`, Modell `models/rally.glb`).
@@ -47,8 +48,8 @@ sobald eine Taste daran gedrückt wird.
 - **Ziel-Kicker** auf dem Rundkurs: Sprung über die Ziellinie, auf der Kante liegt dichter Nebel, man springt blind.
 - **Handy und Tablet**: Touch-Steuerung schaltet sich von selbst ein (Lenk-Stick links, Gas und Power-Up rechts), am besten quer halten.
 - **Explosionen**: jede Waffe hat ihre eigene, mit viel Bass, Druckwelle und Zeitlupe beim eigenen Tod. Knopf «Explosionen vorführen» im Panel.
-- **Testfläche**: vierte Strecke, eine leere Fläche mit 800 m Durchmesser zum freien Fahren, ohne Rennen.
-- **Online-Rennen**: 3 Runden, höchstens 3 Minuten, dann startet das nächste. Wer mitten im Rennen kommt, schaut aus der Lobby zu und fährt beim nächsten mit.
+- **Testfläche**: vierte Strecke, eine leere Fläche mit 800 m Durchmesser zum freien Fahren, ohne Rennen. Knopf zuoberst in den Einstellungen.
+- **Online-Rennen**: 3 Runden, höchstens 3 Minuten, danach wählen alle die nächste Strecke. Drücken alle «Rennen abbrechen», kommt die Wahl sofort. Wer mitten im Rennen kommt, schaut aus der Lobby zu und fährt beim nächsten mit.
 - **Online-Modus**: Alle, die gerade auf der Webseite sind, fahren auf derselben Strecke mit (Name im Panel). Autos prallen voneinander ab, Raketen treffen andere Autos: Das getroffene explodiert und steht kurz darauf wieder auf der Strecke. Online-Dienst: `deploy/server/relay/relay.js`, lokal mit `node deploy/server/relay/relay.js`.
 - **Raketenwerfer**: Leertaste oder □ feuert eine Cruise-Missile, die an der Leitplanke explodiert. Power-Ups gibt es auf rund zehn farbig blinkenden Platten je Strecke: zufällig 3 Raketen, ein Schild (wehrt 8 s lang Raketen ab, mit der Leertaste einschalten) eine Lenkrakete (fliegt die Strecke ab und jagt das nächste Auto vor ihr, allein trifft sie einen selbst) oder 3 Minen (fallen hinten raus, explodieren bei Berührung oder nach 5 s). Man trägt nur eines.
 - **Federung**: Die Karosserie federt auf Rampen ein und wippt nach der Landung nach.

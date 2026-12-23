@@ -83,7 +83,7 @@
     width: 350px; flex: none; background: var(--panel); border-left: 1px solid var(--line);
     display: flex; flex-direction: column; height: 100%;
   }
-  body.panel-hidden #panel { display: none; }
+  body.panel-hidden #panel, body:not(.admin) #panel, body:not(.admin) #btnPanel { display: none; }   /* Einstellungen nur unter /admin */
   #panelHead { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
   #panelHead h1 { font-size: 17px; margin: 0 0 10px; }
   .row2 { display: flex; gap: 8px; margin-top: 8px; }
@@ -113,8 +113,30 @@
   /* Touch-Steuerung (Handy, Tablet): erscheint mit body.touch */
   #touchUI, #rotateHint { display: none; }
   /* Online-Rennen: Leiste unten, Countdown, Rangliste links, Ergebnis in der Mitte */
-  #raceBar, #raceBig, #raceBoard, #raceList, #raceLobby { display: none; pointer-events: none; }
-  #raceBar.on, #raceBig.on, #raceBoard.on, #raceList.on, #raceLobby.on { display: block; }
+  #raceBar, #raceBig, #raceBoard, #raceList, #raceLobby, #racePick { display: none; pointer-events: none; }
+  #raceBar.on, #raceBig.on, #raceBoard.on, #raceList.on, #raceLobby.on, #racePick.on { display: block; }
+  #btnAbort { display: none; } #btnAbort.on { display: block; }
+  /* Streckenwahl nach jedem Rennen */
+  #racePick {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; box-sizing: border-box; width: min(820px, 94vw); max-height: 96%;
+    overflow-y: auto; pointer-events: auto; padding: 20px 26px; border-radius: 16px; background: rgba(15, 18, 22, 0.93); border: 2px solid var(--accent);
+    box-shadow: 0 12px 48px rgba(0,0,0,0.55); text-align: center;
+  }
+  #pickHead { font-size: 30px; font-weight: 800; color: var(--accent); }
+  .pickSub { font-size: 18px; font-weight: 600; margin: 6px 0 12px; }
+  #pickTracks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  #pickTracks button { padding: 8px 8px 10px; border: 3px solid var(--line); border-radius: 12px; background: #20252c; min-width: 0; touch-action: manipulation; }
+  #pickTracks canvas { display: block; width: 100%; height: auto; }
+  #pickTracks b { display: block; font-size: 18px; margin-top: 4px; }
+  #pickTracks span { display: block; font-size: 13px; color: var(--muted); }
+  #pickTracks button.focus { border-color: rgba(255,255,255,0.65); }
+  #pickTracks button.mine { border-color: var(--accent); background: #3a3012; }
+  @media (max-width: 560px) {                       /* schmal oder hochkant: Karten untereinander */
+    #racePick { padding: 14px; } #pickHead { font-size: 22px; }
+    #pickTracks { grid-template-columns: 1fr; gap: 8px; }
+    #pickTracks canvas { height: 13vh; object-fit: contain; }
+  }
+  #pickFoot { margin-top: 12px; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
   #raceLobby {
     position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 4; box-sizing: border-box; width: min(520px, 88vw);
     padding: 24px 30px; border-radius: 16px; text-align: center; font-size: 18px; line-height: 1.35;
@@ -140,10 +162,7 @@
   #raceBig.word { font-size: min(14vh, 11vw); }      /* «Letzte Runde» muss auf eine Zeile passen */
   body:not(.touch) #raceBar { left: auto; right: 54px; transform: none; }   /* neben der Anzeige unten links, vor der Version */
   #raceList { left: 14px; top: 345px; min-width: 190px; font-size: 13px; }
-  #raceBoard {
-    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; min-width: min(380px, 80vw); max-width: 92vw; padding: 14px 20px;
-    border-radius: 12px; background: rgba(15, 18, 22, 0.88); border: 1px solid rgba(255,255,255,0.12); font-size: 16px;
-  }
+  #raceBoard { max-width: 420px; max-height: 26vh; overflow-y: auto; pointer-events: auto; margin: 8px auto 4px; text-align: left; font-size: 16px; }
   .raceHead { font-weight: 800; color: var(--accent); margin-bottom: 6px; }
   .raceRow { display: flex; gap: 10px; align-items: center; padding: 2px 0; font-variant-numeric: tabular-nums; }
   .raceRow i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
@@ -151,8 +170,13 @@
   .raceRow.me { color: var(--accent); font-weight: 700; }
   body.touch #raceList { display: none; }
   body.touch #raceBar { font-size: 12px; padding: 5px 10px; }
-  body.touch #raceBoard { font-size: 12px; padding: 8px 14px; }
-  body.touch #raceBoard .raceRow { padding: 0; }
+  body.touch #racePick { padding: 8px 14px; }
+  body.touch #pickHead { font-size: 18px; } body.touch .pickSub { font-size: 13px; margin: 2px 0 6px; }
+  body.touch #raceBoard { font-size: 12px; max-height: 22vh; margin: 2px auto; } body.touch #raceBoard .raceRow { padding: 0; }
+  body.touch #pickTracks { gap: 8px; } body.touch #pickTracks button { padding: 4px 4px 6px; }
+  body.touch #pickTracks canvas { max-height: 27vh; object-fit: contain; }
+  body.touch #pickTracks b { font-size: 14px; margin-top: 0; } body.touch #pickTracks span { font-size: 11px; }
+  body.touch #pickFoot { font-size: 12px; margin-top: 6px; }
   @media (max-height: 760px) { #raceList { display: none !important; } }
   @media (orientation: portrait) { body.touch #raceBar { bottom: 250px; } }
 
@@ -163,7 +187,7 @@
   body.touch { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   body.touch #stage { touch-action: none; }
   body.touch #touchUI { display: block; }
-  body.touch #teleCard, body.touch #btnPanel { display: none; }   /* auf dem Handy keine Einstellungen (Wunsch des Benutzers) */
+  body.touch #teleCard { display: none; }
   body.touch #hudSpeedCard { transform: scale(0.78); transform-origin: top left; left: calc(10px + env(safe-area-inset-left)); top: 10px; }
   body.touch #stageButtons { gap: 5px; right: calc(10px + env(safe-area-inset-right)); top: 10px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
   body.touch #stageButtons button { font-size: 11px; padding: 6px 8px; }
@@ -235,7 +259,6 @@
     <div id="raceBar"></div>
     <div id="raceBig"></div>
     <div id="raceList" class="card"></div>
-    <div id="raceBoard"></div>
     <div id="raceLobby">
       <div class="lobbyHead">Du bist in der Lobby</div>
       <div>Es läuft gerade ein Rennen. Beim nächsten fährst du mit.</div>
@@ -244,9 +267,17 @@
       <div class="lobbySub" id="lobbyWho"></div>
     </div>
 
+    <div id="racePick">
+      <div id="pickHead"></div>
+      <div id="raceBoard"></div>
+      <div class="pickSub">Welche Strecke fahren wir als Nächstes?</div>
+      <div id="pickTracks"></div>
+      <div id="pickFoot"></div>
+    </div>
+
     <div id="stageButtons">
-      <button id="btnTrack" title="Strecke wechseln (T): Rundkurs, Sprungkurs, Achterbahn, Testfläche">Strecke: Rundkurs</button>
-      <button id="btnCam" title="Kamera wechseln (C): von oben, von hinten, Übersicht">Kamera: von oben</button>
+      <button id="btnAbort" title="Haben alle im Rennen das gedrückt, kommt die Streckenwahl. Nochmals drücken nimmt es zurück.">Rennen abbrechen</button>
+      <button id="btnCam" title="Kamera wechseln (C): von oben, von hinten">Kamera: von oben</button>
       <button id="btnSound" title="Ton ein-/ausschalten (M)">Ton: an</button>
       <button id="btnFull" title="Vollbild ein/aus (F)">Vollbild</button>
       <button id="btnPanel" title="Einstellungen ein-/ausblenden (H)">Einstellungen</button>
@@ -273,6 +304,7 @@
 
   <aside id="panel">
     <div id="panelHead">
+      <div class="row2" style="margin: 0 0 12px"><button id="btnTest" title="Leere Fläche zum freien Fahren, ohne Rennen">Testfläche</button></div>
       <h1>Drift-Simulator</h1>
       <div class="seg" id="modeSeg">
         <button data-mode="arcade" title="Kart-Stil: einfach zu fahren, driftet von selbst">Arcade</button>
@@ -293,8 +325,8 @@
           <tr><td>Bremse / Rückwärts</td><td>L2</td></tr>
           <tr><td>Handbremse (nur Simulation)</td><td>✕ oder R1 · <kbd>Shift</kbd></td></tr>
           <tr><td>Power-Up benutzen: 3 Raketen (nacheinander) oder Lenkrakete abfeuern, Schild einschalten, Minen abwerfen (Power-Ups gibt es auf den blinkenden Platten)</td><td>□ · <kbd>Leertaste</kbd></td></tr>
-          <tr><td>Kamera wechseln (von oben, von hinten, Übersicht)</td><td>△ · Taste <kbd>C</kbd></td></tr>
-          <tr><td>Strecke wechseln (Rundkurs, Sprungkurs, Achterbahn, Testfläche)</td><td>Share · Taste <kbd>T</kbd></td></tr>
+          <tr><td>Kamera wechseln (von oben, von hinten)</td><td>△ · Taste <kbd>C</kbd></td></tr>
+          <tr><td>Strecke wählen (nach dem Rennen)</td><td>Steuerkreuz und ✕ · Pfeiltasten und <kbd>Enter</kbd> oder <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td></tr>
           <tr><td>Ton an/aus</td><td>Taste <kbd>M</kbd></td></tr>
           <tr><td>Vollbild ein/aus</td><td><kbd>F</kbd></td></tr>
           <tr><td>Panel ausblenden</td><td>Taste <kbd>H</kbd></td></tr>
@@ -306,7 +338,7 @@
         <div class="prow">
           <div class="prow-head"><label for="netName">Dein Name</label><output id="netOut">–</output></div>
           <input type="text" id="netName" maxlength="16" autocomplete="off" spellcheck="false">
-          <div class="hint">Alle auf derselben Strecke fahren zusammen Rennen über 3 Runden, höchstens 3 Minuten. Auf der Testfläche fährt man frei, ohne Rennen. Wer mitten im Rennen dazukommt, schaut aus der Lobby zu und fährt beim nächsten mit. Autos prallen voneinander ab. Ein eingeschaltetes Schild wehrt Raketen ab. Wer ohne Schild von einer Rakete getroffen wird, explodiert und steht kurz darauf an derselben Stelle wieder auf der Strecke, zwei Sekunden lang geschützt (das Auto blinkt).</div>
+          <div class="hint">Alle fahren zusammen Rennen über 3 Runden, höchstens 3 Minuten. Danach wählen alle die nächste Strecke, die meisten Stimmen gewinnen. Drücken alle im Rennen «Rennen abbrechen», kommt die Wahl sofort. Auf der Testfläche fährt man frei, ohne Rennen. Wer mitten im Rennen dazukommt, schaut aus der Lobby zu und fährt beim nächsten mit. Autos prallen voneinander ab. Ein eingeschaltetes Schild wehrt Raketen ab. Wer ohne Schild von einer Rakete getroffen wird, explodiert und steht kurz darauf an derselben Stelle wieder auf der Strecke, zwei Sekunden lang geschützt (das Auto blinkt).</div>
         </div>
       </details>
       <details open>
@@ -332,16 +364,16 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=103"></script>
-<script src="js/physics.js?v=103"></script>
-<script src="js/arcade.js?v=103"></script>
-<script src="js/track.js?v=103"></script>
-<script src="js/audio.js?v=103"></script>
-<script src="js/billboards.js?v=103"></script>
-<script src="js/glb.js?v=103"></script>
-<script src="js/cars.js?v=103"></script>
-<script src="js/trees.js?v=103"></script>
-<script src="js/horizon.js?v=103"></script>
-<script src="js/main.js?v=103"></script>
+<script src="js/params.js?v=104"></script>
+<script src="js/physics.js?v=104"></script>
+<script src="js/arcade.js?v=104"></script>
+<script src="js/track.js?v=104"></script>
+<script src="js/audio.js?v=104"></script>
+<script src="js/billboards.js?v=104"></script>
+<script src="js/glb.js?v=104"></script>
+<script src="js/cars.js?v=104"></script>
+<script src="js/trees.js?v=104"></script>
+<script src="js/horizon.js?v=104"></script>
+<script src="js/main.js?v=104"></script>
 </body>
 </html>

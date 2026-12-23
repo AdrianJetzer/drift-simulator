@@ -28,6 +28,10 @@
   // Seit Version 2 gelten neue Standardwerte und eine neue Preset-Reihenfolge: Arcade startet einmalig auf «Standard»
   if (saved.v !== 2 && saved.arcade) saved.arcade = { preset: 0 };
 
+  /* Einstellungen gibt es nur unter /admin (admin/index.html leitet auf ?admin um). Alle anderen fahren mit dem Standard,
+   * auch wenn in ihrem Browser noch eigene Werte oder der Simulationsmodus gespeichert sind: Sie könnten sie nicht mehr ändern. */
+  const ADMIN = /[?&]admin\b/.test(location.search);
+  document.body.classList.toggle('admin', ADMIN);
   const MODE_KEYS = ['arcade', 'sim'];
   const paramsBy = {
     arcade: Object.assign(DS.defaults('arcade'), saved.arcade && saved.arcade.params),
@@ -42,13 +46,13 @@
   // gespeicherte Werte zählen nur für «Eigene Einstellung».
   MODE_KEYS.forEach(function (m) {
     const list = DS.MODES[m].presets;
-    if (presetBy[m] >= list.length) presetBy[m] = 0;
+    if (!ADMIN || presetBy[m] >= list.length) presetBy[m] = 0;
     if (presetBy[m] >= 0) paramsBy[m] = Object.assign(DS.defaults(m), list[presetBy[m]].set);
   });
-  const CAMS = ['follow', 'chase', 'overview'];
-  const CAM_LABEL = { follow: 'von oben', chase: 'von hinten', overview: 'Übersicht' };
+  const CAMS = ['follow', 'chase'];
+  const CAM_LABEL = { follow: 'von oben', chase: 'von hinten' };
   const ui = {
-    mode: saved.mode === 'sim' ? 'sim' : 'arcade',
+    mode: ADMIN && saved.mode === 'sim' ? 'sim' : 'arcade',
     cam: 'chase',                                  // jedes Spiel beginnt in der Sicht von hinten (Wunsch des Benutzers)
     zoom: saved.zoom || 45,
     sound: saved.sound !== false,
@@ -69,9 +73,9 @@
   function save() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        v: 2, mode: ui.mode,
-        arcade: { params: paramsBy.arcade, preset: presetBy.arcade },
-        sim: { params: paramsBy.sim, preset: presetBy.sim },
+        v: 2, mode: ADMIN ? ui.mode : saved.mode,      // ohne /admin bleiben gespeicherte Fahrwerte unberührt
+        arcade: ADMIN ? { params: paramsBy.arcade, preset: presetBy.arcade } : saved.arcade,
+        sim: ADMIN ? { params: paramsBy.sim, preset: presetBy.sim } : saved.sim,
         track: ui.track, cam: ui.cam, zoom: ui.zoom, sound: ui.sound, volume: ui.volume, rumble: ui.rumble, marks: ui.marks, panelHidden: ui.panelHidden,
         puddles: ui.puddles, name: ui.name
       }));
@@ -2510,20 +2514,13 @@
     }
     if (ui.cam === 'chase') { updateChaseCamera(dt); return; }
     if (scene.fog) { scene.fog = null; scene.background = GRASS_BG; camera.up.set(0, 0, -1); camera.fov = FOV; smoke.setScale(1); }
-    let tx, ty, ppm;
-    if (ui.cam === 'overview') {
-      const bb = track.bbox;
-      tx = (bb.minX + bb.maxX) / 2; ty = (bb.minY + bb.maxY) / 2;
-      ppm = Math.min(stageW / (bb.maxX - bb.minX + 50), stageH / (bb.maxY - bb.minY + 50));
-    } else {
-      // Alles skaliert mit der Fenstergrösse: grösseres Fenster = grössere Darstellung
-      const viewM = ui.zoom * (1 + 0.35 * clamp(car.speed / 45, 0, 1));
-      ppm = Math.sqrt(stageW * stageH) / viewM;
-      tx = car.x + clamp(car.vx * 0.5, -0.27 * stageW / ppm, 0.27 * stageW / ppm);
-      ty = car.y + clamp(car.vy * 0.5, -0.27 * stageH / ppm, 0.27 * stageH / ppm);
-    }
+    // Alles skaliert mit der Fenstergrösse: grösseres Fenster = grössere Darstellung
+    const viewM = ui.zoom * (1 + 0.35 * clamp(car.speed / 45, 0, 1));
+    const ppm = Math.sqrt(stageW * stageH) / viewM;
+    const tx = car.x + clamp(car.vx * 0.5, -0.27 * stageW / ppm, 0.27 * stageW / ppm);
+    const ty = car.y + clamp(car.vy * 0.5, -0.27 * stageH / ppm, 0.27 * stageH / ppm);
     // auf Strecken mit echten Höhen steigt die Kamera mit dem Auto, sonst käme es ihr zu nah
-    const th = track.high && ui.cam !== 'overview' ? car.z : 0;
+    const th = track.high ? car.z : 0;
     if (cam.snap) { cam.x = tx; cam.y = ty; cam.ppm = ppm; cam.h = th; cam.snap = false; }
     else {
       const k = 1 - Math.exp(-dt * 5), kz = 1 - Math.exp(-dt * 2.5);
@@ -2548,6 +2545,7 @@
       if (e.code === 'Enter' || e.code === 'Escape') e.target.blur();
       return;
     }
+    if (pickOpen() && (e.repeat || pickKey(e.code))) { e.preventDefault(); return; }
     if (e.code === 'Space') {                       // Rakete
       e.preventDefault();
       if (!e.repeat) wantFire = true;
@@ -2560,9 +2558,8 @@
       return;
     }
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
-    if (e.code === 'KeyT') setTrack(ui.track + 1);
-    else if (e.code === 'KeyC') toggleCam();
-    else if (e.code === 'KeyH') togglePanel();
+    if (e.code === 'KeyC') toggleCam();
+    else if (e.code === 'KeyH') { if (ADMIN) togglePanel(); }
     else if (e.code === 'KeyF') toggleFull();
     else if (e.code === 'KeyM') toggleSound();
   });
@@ -2640,7 +2637,7 @@
     if (p && p.then) p.then(lock).catch(function () {}); else lock();
   }
   function readInput(now) {
-    if (wantFire) { wantFire = false; useItem(); }
+    if (wantFire) { wantFire = false; if (!pickOpen()) useItem(); }
     let steer = 0, thr = 0, brk = 0, hb = false;
     if (keys.ArrowLeft || keys.KeyA) steer -= 1;
     if (keys.ArrowRight || keys.KeyD) steer += 1;
@@ -2672,7 +2669,8 @@
       }
       if (edge(3)) toggleCam();
       if (edge(2)) wantFire = true;                 // □: Rakete
-      if (edge(8)) setTrack(ui.track + 1);
+      const pl = edge(14), pr = edge(15), px = edge(0);   // Streckenwahl: Steuerkreuz und ✕
+      if (pickOpen()) { if (pl) pickKey('ArrowLeft'); if (pr) pickKey('ArrowRight'); if (px) pickKey('Enter'); }
 
       if (ui.rumble && !(race.on && race.watch) && g.vibrationActuator && g.vibrationActuator.playEffect && now - pad.lastRumble > 90) {
         const s = Math.max(Math.max(car.slideR, car.slideF * 0.7) * clamp(car.speed / 8, 0, 1),
@@ -2698,6 +2696,7 @@
     }
     input.steer = clamp(steer, -1, 1); input.throttle = clamp(thr, 0, 1);
     input.brake = clamp(brk, 0, 1); input.handbrake = hb && ui.mode === 'sim';   // im Arcade-Modus gibt es keine Drift-Taste mehr
+    if (pickOpen()) { input.steer = input.throttle = input.brake = 0; input.handbrake = false; }   // die Tasten gehören der Streckenwahl
   }
   window.addEventListener('gamepadconnected', function () { pad.name = undefined; });
   window.addEventListener('gamepaddisconnected', function () { pad.name = undefined; });
@@ -2752,14 +2751,17 @@
     clearTimeout(flashT);
     flashT = setTimeout(function () { el.classList.remove('on'); }, 2400);
   }
-  function updateTrackButton() { $('btnTrack').textContent = 'Strecke: ' + track.name; }
-  function setTrack(i) {
+  function updateTrackButton() { $('btnTest').textContent = track.area ? 'Zurück zum Rennen' : 'Testfläche'; }
+  /* follow: Der Online-Dienst hat die Strecke gewechselt, alle kommen mit. Sonst melden wir uns dort um (Testfläche). */
+  function setTrack(i, follow) {
     const n = DS.TRACKS.length;
     i = ((i % n) + n) % n;
     if (i === ui.track) return;
     bests[ui.track] = lap.best;
     ui.track = i;
-    netClear(); raceOff(); netSend({ t: 'tr', track: i });
+    solo.laps = 0; solo.open = false;
+    if (follow) net.remotes.forEach(function (q) { q.snaps.length = 0; q.visible = q.group.visible = q.tag.visible = false; q.target.y = -1e6; });   // ihre alte Lage gilt hier nicht
+    else { netClear(); raceOff(); netSend({ t: 'tr', track: i }); }
     track = DS.buildTrack(i, TRACK_WIDTH, 1.5);
     buildWorld(); buildMini();
     precompile = 2;                                  // neue Strecke: neue Materialien vorab übersetzen
@@ -2851,7 +2853,8 @@
     $('btnDefaults').addEventListener('click', function () { applyPreset(0); });
     $('btnCopy').addEventListener('click', copyParams);
     $('btnCam').addEventListener('click', toggleCam);
-    $('btnTrack').addEventListener('click', function () { setTrack(ui.track + 1); $('btnTrack').blur(); });
+    $('btnTest').addEventListener('click', function () { setTrack(track.area ? 0 : TEST_TRACK); $('btnTest').blur(); });
+    $('btnAbort').addEventListener('click', function () { raceAbort(); $('btnAbort').blur(); });
     updateTrackButton();
     $('btnPanel').addEventListener('click', togglePanel);
     $('btnFull').addEventListener('click', function () { toggleFull(); $('btnFull').blur(); });
@@ -3957,7 +3960,7 @@
     let ws;
     try { ws = new WebSocket(net.url); } catch (e) { netRetry(); return; }
     net.ws = ws;
-    ws.onopen = function () { net.retry = 1; net.state = 'online'; netSend({ t: 'hi', name: ui.name, track: ui.track, r: 1 }); };
+    ws.onopen = function () { net.retry = 1; net.state = 'online'; netSend({ t: 'hi', name: ui.name, track: ui.track, r: 2 }); };
     ws.onmessage = function (ev) { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } netMessage(m); };
     ws.onclose = function () { if (net.ws !== ws) return; net.ws = null; net.state = 'offline'; netClear(); raceOff(); netRetry(); };
   }
@@ -4076,19 +4079,32 @@
   // ------------------------------------------------------------------ Rennen (Online)
   /* Wunsch: «wir fahren Rennen auf drei Runden … kommt ein neuer Spieler rein, während ein Rennen läuft, da wartet er in
    * der Lobby … maximal 3 Minuten, oder bis alle Fahrer im Ziel sind … nach drei Minuten startet immer ein neues Rennen …
-   * die in der Lobby dürfen jetzt mitfahren». Die Uhr und die Startliste führt der Online-Dienst je Strecke (Meldung
-   * «race»): count (Countdown, Autos stehen in der Startaufstellung), race, result (Ergebnis). Dieses Spiel zählt die
+   * die in der Lobby dürfen jetzt mitfahren». Die Uhr, die Strecke und die Startliste führt der Online-Dienst (Meldung
+   * «race»): count (Countdown, Autos stehen in der Startaufstellung), race, pick (Ergebnis und Streckenwahl). Dieses Spiel zählt die
    * eigenen Runden und meldet sie («lp»). Ohne Online-Dienst fährt man frei wie bisher (race.on = false).
    * Lobby und wer im Ziel ist (nach RACE.roll Sekunden): race.watch. Das eigene Auto ist weg, `car` übernimmt die Lage des
    * vordersten Fahrers, damit Kamera und Ton ihm folgen. Gesendet wird dabei nichts. */
   const RACE = { laps: 3, ms: 180000, roll: 4000 };
-  const race = { on: false, phase: '', no: 0, end: 0, t0: 0, racers: [], res: [], wait: 0, laps: 0, done: false, doneAt: 0, myMs: 0, watch: false, target: null, shown: {} };
+  const TEST_TRACK = 3, PICK_TRACKS = [0, 1, 2];       // die Testfläche steht nicht zur Wahl, sie gibt es nur in den Einstellungen
+  const race = { on: false, phase: '', no: 0, end: 0, t0: 0, racers: [], res: [], wait: 0, laps: 0, done: false, doneAt: 0, myMs: 0, watch: false, target: null, shown: {},
+    votes: [], voters: 0, aborted: false, stop: false, stops: 0, mine: -1, focus: 0 };
+  /* Ohne Online-Dienst (oder wenn das Rennen voll ist) fährt man allein: Nach drei Runden oder nach «Rennen abbrechen»
+   * kommt dieselbe Streckenwahl, nur ohne Uhr. */
+  const solo = { laps: 0, open: false, aborted: false };
+  const soloMode = function () { return !race.on && !track.area && net.state !== 'online' && performance.now() > 4000; };
   function raceMessage(m) {
-    // Beim Streckenwechsel kann noch eine Meldung der alten Strecke unterwegs sein: nicht beachten
-    if (track.area || (m.k !== undefined && m.k !== ui.track)) return;
+    // Auf der Testfläche kann noch eine Meldung vom Rennen unterwegs sein: nicht beachten
+    if (track.area || PICK_TRACKS.indexOf(m.k) < 0) return;
     const now = performance.now(), fresh = !race.on || race.no !== m.no, was = race.phase;
     race.on = true; race.phase = m.p; race.no = m.no; race.end = now + m.l; race.racers = m.r || []; race.res = m.res || []; race.wait = m.w | 0;
+    race.votes = m.v || []; race.voters = m.n | 0; race.aborted = m.ab === 1; solo.open = false;
+    if (m.p === 'pick' && (was !== 'pick' || fresh)) pickReset();
+    if (m.k !== ui.track) setTrack(m.k, true);       // die Mehrheit hat eine andere Strecke gewählt, oder wir sind gerade dazugekommen
     const slot = race.racers.findIndex(function (q) { return q[0] === net.id; });
+    const stops = race.racers.filter(function (q) { return q[4]; }).length, mine = slot >= 0 && !!race.racers[slot][4];
+    if (stops > race.stops && mine === race.stop && slot >= 0 && !race.done && (m.p === 'race' || m.p === 'count'))
+      flash('Abbrechen? ' + stops + ' von ' + race.racers.filter(function (q) { return !q[2]; }).length + ' sind dafür');
+    race.stops = stops; race.stop = mine;
     if (m.p === 'count' && slot >= 0 && (fresh || race.watch || was !== 'count')) raceGrid(race.racers[slot][3] === undefined ? slot : race.racers[slot][3]);
     else if (slot < 0 && !race.watch) raceWatch(true);
     if (m.p === 'race' && (was !== 'race' || fresh)) {
@@ -4114,6 +4130,7 @@
   const raceFrozen = function () { return race.on && race.phase === 'count' && !race.watch; };
   const raceOut = function () { return race.on && (race.watch || race.done || race.phase !== 'race'); };   // keine Waffen, Treffer, Stösse
   function raceLap() {                               // Ziellinie nach einer ganzen Runde
+    if (soloMode() && ++solo.laps >= RACE.laps) { solo.open = true; solo.aborted = false; pickReset(); }
     if (!race.on || race.phase !== 'race' || race.watch || race.done) return;
     race.laps++;
     const ms = Math.round(performance.now() - race.t0);
@@ -4162,6 +4179,70 @@
     if (car.speed < 1) car.theta = car.psi;
     car.vx = Math.cos(car.theta) * car.s; car.vy = Math.sin(car.theta) * car.s;
   }
+  // ---- Streckenwahl nach jedem Rennen, Rennen abbrechen
+  const pickOpen = function () { return solo.open || (race.on && race.phase === 'pick'); };
+  function pickReset() { race.mine = -1; race.focus = Math.max(0, PICK_TRACKS.indexOf(ui.track)); buildPick(); }
+  function pickVote(k) {
+    race.focus = PICK_TRACKS.indexOf(k);
+    if (solo.open) { solo.open = false; solo.laps = 0; if (k === ui.track) resetCar(); else setTrack(k); return; }
+    race.mine = k; netSend({ t: 'pk', k: k });
+  }
+  function pickKey(code) {                           // Tastatur und Controller: Pfeile wählen aus, Enter oder ✕ bestätigt (nicht die Leertaste, man schiesst sonst versehentlich eine Stimme ab)
+    const n = PICK_TRACKS.length, d = /^(?:Digit|Numpad)([1-3])$/.exec(code);
+    if (d) pickVote(PICK_TRACKS[d[1] - 1]);
+    else if (code === 'ArrowLeft' || code === 'KeyA') race.focus = (race.focus + n - 1) % n;
+    else if (code === 'ArrowRight' || code === 'KeyD') race.focus = (race.focus + 1) % n;
+    else if (code === 'Enter' || code === 'NumpadEnter') pickVote(PICK_TRACKS[race.focus]);
+    else return false;
+    return true;
+  }
+  function buildPick() {                             // Karten mit dem Umriss jeder Strecke, einmal gebaut
+    const host = $('pickTracks');
+    if (host.firstChild) return;
+    PICK_TRACKS.forEach(function (k) {
+      const t = k === ui.track ? track : DS.buildTrack(k, TRACK_WIDTH, 1.5), b = document.createElement('button'), c = document.createElement('canvas');
+      const n = document.createElement('b'), v = document.createElement('span'), w = 360, h = 210, bb = t.bbox;
+      c.width = w; c.height = h;
+      const g = c.getContext('2d'), f = Math.min((w - 40) / (bb.maxX - bb.minX), (h - 40) / (bb.maxY - bb.minY));
+      const X = function (i) { return w / 2 + (t.px[i] - (bb.minX + bb.maxX) / 2) * f; }, Y = function (i) { return h / 2 - (t.py[i] - (bb.minY + bb.maxY) / 2) * f; };
+      g.beginPath(); for (let i = 0; i < t.N; i += 2) g[i ? 'lineTo' : 'moveTo'](X(i), Y(i)); g.closePath(); g.lineJoin = 'round';
+      g.lineWidth = 15; g.strokeStyle = 'rgba(255,255,255,0.9)'; g.stroke(); g.lineWidth = 11; g.strokeStyle = '#3a424d'; g.stroke();
+      g.fillStyle = '#ffb547'; g.beginPath(); g.arc(X(0), Y(0), 8, 0, 6.3); g.fill();      // Start
+      n.textContent = t.name; b.append(c, n, v); host.appendChild(b);
+      b.addEventListener('click', function () { pickVote(k); b.blur(); });
+    });
+  }
+  function raceAbort() {
+    if (soloMode()) { solo.open = true; solo.aborted = true; pickReset(); return; }
+    if (canAbort()) netSend({ t: 'ab', on: race.stop ? 0 : 1 });
+  }
+  const canAbort = function () {
+    return race.on && !race.watch && !race.done && (race.phase === 'race' || race.phase === 'count') && race.racers.some(function (q) { return q[0] === net.id; });
+  };
+  function pickHud(left, show) {
+    const open = pickOpen(), abort = !open && (soloMode() || canAbort()), btn = $('btnAbort');
+    show(btn, abort);
+    if (abort) {
+      const n = race.on ? race.racers.filter(function (q) { return !q[2]; }).length : 1;
+      const text = race.on && race.stops ? (race.stop ? 'Abbruch gewünscht ' : 'Rennen abbrechen ') + race.stops + '/' + n : 'Rennen abbrechen';
+      if (race.shown.abort !== text) { race.shown.abort = text; btn.textContent = text; btn.classList.toggle('attn', race.on && race.stops > 0); }
+    }
+    show($('racePick'), open);
+    if (!open) return;
+    const aborted = solo.open ? solo.aborted : race.aborted, voted = race.votes.reduce(function (a, b) { return a + b; }, 0);
+    const foot = solo.open ? 'Du fährst allein, ohne Verbindung zu den anderen'
+      : 'Weiter in ' + Math.max(0, Math.ceil(left / 1000)) + ' s' + (race.voters > 1 ? ' · ' + voted + ' von ' + race.voters + ' haben gewählt, die meisten Stimmen gewinnen' : '');
+    const key = [aborted, foot, race.mine, race.focus, race.votes.join(), ui.track].join('|');
+    if (race.shown.pick === key) return;
+    race.shown.pick = key;
+    $('pickHead').textContent = aborted ? 'Rennen abgebrochen' : 'Rennen beendet';
+    $('pickFoot').textContent = foot;
+    Array.prototype.forEach.call($('pickTracks').children, function (b, i) {
+      const n = solo.open ? 0 : race.votes[PICK_TRACKS[i]] | 0;
+      b.classList.toggle('mine', !solo.open && race.mine === PICK_TRACKS[i]); b.classList.toggle('focus', race.focus === i);
+      b.lastChild.textContent = n ? n + (n === 1 ? ' Stimme' : ' Stimmen') : PICK_TRACKS[i] === ui.track ? 'eben gefahren' : '\u00a0';
+    });
+  }
   let bigUntil = 0;
   function bigText(text, ms) { const el = $('raceBig'); el.textContent = text; el.classList.toggle('word', text.length > 2); el.classList.add('on'); bigUntil = performance.now() + ms; }
   function clock(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
@@ -4186,19 +4267,21 @@
       const n = Math.ceil(left / 1000);
       if (n <= 3 && n >= 1) bigText(String(n), 200);
     }
-    if (now > bigUntil) show($('raceBig'), false);
+    if (now > bigUntil || pickOpen()) show($('raceBig'), false);
+    pickHud(left, show);
     const lobby = race.on && race.watch && race.phase === 'race' && !race.racers.some(function (q) { return q[0] === net.id; });
     show($('raceLobby'), lobby);                    // gross in der Mitte (Wunsch: «mehr als dialog, grösser, in der mitte … so dass man es checkt»)
     if (lobby) {
       const t = clock(left), who = race.target ? 'Du schaust ' + race.target.name + ' zu' : '';
       if (race.shown.lobby !== t + who) { race.shown.lobby = t + who; $('lobbyTime').textContent = t; $('lobbyWho').textContent = who; }
     }
-    show(bar, race.on && !lobby); show(list, race.on && race.phase === 'race'); show(board, race.on && race.phase === 'result');
+    show(bar, race.on && !lobby && race.phase !== 'pick'); show(list, race.on && race.phase === 'race');
+    show(board, race.on && race.phase === 'pick' && race.res.length > 0 && (!race.aborted || race.res.some(function (q) { return q.ms; })));
     if (!race.on) return;
     const rk = ranking(), pos = rk.findIndex(function (q) { return q.me; }) + 1;
     let text;
     if (race.phase === 'count') text = 'Rennen über ' + RACE.laps + ' Runden · Start in ' + Math.max(0, Math.ceil(left / 1000));
-    else if (race.phase === 'result') text = 'Nächstes Rennen in ' + Math.max(0, Math.ceil(left / 1000));
+    else if (race.phase === 'pick') text = '';
     else if (pos && race.done) text = 'Im Ziel: Platz ' + pos + ' · Rennen endet in höchstens ' + clock(left);
     else if (pos) text = 'Runde ' + Math.min(RACE.laps, race.laps + 1) + '/' + RACE.laps + ' · Platz ' + pos + '/' + rk.length + ' · ' + clock(left);
     else text = 'Lobby · nächstes Rennen in höchstens ' + clock(left);
@@ -4206,7 +4289,7 @@
     if (race.phase === 'race') raceRows(list, race.wait ? 'Rennen · ' + race.wait + ' in der Lobby' : 'Rennen', rk.slice(0, 10).map(function (q) {
       return { name: q.name, color: q.color, me: q.me, text: q.ms ? 'Ziel' : 'R' + Math.min(RACE.laps, q.laps + 1) };
     }));
-    if (race.phase === 'result') raceRows(board, 'Ergebnis', race.res.map(function (q) {
+    if (race.phase === 'pick') raceRows(board, 'Ergebnis', race.res.map(function (q) {
       return { name: q.n, color: NET_COLORS[(q.c | 0) % NET_COLORS.length], me: q.i === net.id, text: q.ms ? fmtTime(q.ms / 1000) : q.laps + (q.laps === 1 ? ' Runde' : ' Runden') };
     }));
   }
@@ -4492,7 +4575,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, ranking: ranking, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bigText: bigText, netConnect: netConnect, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };
