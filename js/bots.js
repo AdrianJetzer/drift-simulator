@@ -18,6 +18,7 @@ const LANE = [-2, 3, -5, 5, 0, -3.5, 2, 4];
 const WRECK_T = 2.2, WRECK_SHIELD = 2.5, SHIELD_T = 8, TURBO_T = 5, TURBO_SPEED = 0.3;  // wie WRECK, SHIELD und TURBO im Spiel
 const SPARE = 12;                                      // so lange (s) schiessen die Gegner nach einem Treffer nicht auf denselben Menschen
 const PAD_HALF = 2.6;
+const CUT_CHANCE = 0.7, CUT_DARE = 0.12;               // Abkürzung über das Gleis: so oft nehmen sie sie, und so oft trotz Zug
 
 const clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
 const r3 = function (v) { return Math.round(v * 1000) / 1000; };
@@ -74,13 +75,24 @@ function create(opt) {                                 // opt: { send(text), lap
 
   // Lage aus Weg und Seite
   function place(s, n, o) {
-    const u = ((s % T.L) + T.L) % T.L / T.ds, i = Math.floor(u) % T.N, f = u - Math.floor(u), j = (i + 1) % T.N, t = T.t;
+    const w = ((s % T.L) + T.L) % T.L, c = T.t.cut;
+    o.on = !!(o.cut && c && w >= c.s0 && w <= c.s1);
+    if (o.on) {                                        // auf der Abkürzung: Fahrlinie aus track.js, eben am Boden
+      const M = c.line.length - 1, v = (w - c.s0) / (c.s1 - c.s0) * M, k = Math.min(M - 1, Math.floor(v)), f = v - k, a = c.line[k], b = c.line[k + 1];
+      const dirAt = function (m) { const p = c.line[Math.max(0, m - 1)], q = c.line[Math.min(M, m + 1)]; return Math.atan2(q[1] - p[1], q[0] - p[0]); };
+      const d0 = dirAt(k); let dd = dirAt(k + 1) - d0; dd = Math.atan2(Math.sin(dd), Math.cos(dd));
+      o.dir = d0 + dd * f; o.i = Math.floor(w / T.ds) % T.N; o.k = dd * M / c.lineLen;
+      o.x = a[0] + (b[0] - a[0]) * f - Math.sin(o.dir) * n; o.y = a[1] + (b[1] - a[1]) * f + Math.cos(o.dir) * n;
+      o.h = 0; o.hs = 0; o.gap = false; o.gl = 0; o.q = v / M * c.lineLen;
+      return o;
+    }
+    const u = w / T.ds, i = Math.floor(u) % T.N, f = u - Math.floor(u), j = (i + 1) % T.N, t = T.t;
     const tx = t.tx[i] + (t.tx[j] - t.tx[i]) * f, ty = t.ty[i] + (t.ty[j] - t.ty[i]) * f;
     o.i = i; o.x = t.px[i] + (t.px[j] - t.px[i]) * f - ty * n; o.y = t.py[i] + (t.py[j] - t.py[i]) * f + tx * n;
     o.dir = Math.atan2(ty, tx);
     const h0 = t.hAt(i, 0, n), h1 = t.hAt(i, 1, n);
     o.h = h0 + (h1 - h0) * f; o.hs = (h1 - h0) / T.ds; o.gap = t.gap[i] === 1;
-    o.gl = (t.hAt(i, 0, n + 0.5) - t.hAt(i, 0, n - 0.5));
+    o.gl = (t.hAt(i, 0, n + 0.5) - t.hAt(i, 0, n - 0.5)); o.k = T.k[i];
     return o;
   }
   const ahead = function (from, to) { let d = (to - from) % T.L; if (d < 0) d += T.L; return d; };   // Weg von from nach vorn bis to
@@ -101,7 +113,8 @@ function create(opt) {                                 // opt: { send(text), lap
   }
   function reset(b, s, n) {
     Object.assign(b, { s: s, n: n, nv: 0, v: 0, z: 0, vz: 0, air: false, beta: 0, pitch: 0, roll: 0, lean: 0, dive: 0, dip: 0, dead: 0, prot: 0, brake: false,
-      item: '', held: 0, cool: rand(1, 5), salvo: 0, salvoT: 0, shield: 0, turbo: 0, wait: rand(0.05, 0.45), laps: 0, done: 0, kn: 0, yaw: 0, yv: 0, turn: 0, side: 0, sideT: 0, prog: 0 });
+      item: '', held: 0, cool: rand(1, 5), salvo: 0, salvoT: 0, shield: 0, turbo: 0, wait: rand(0.05, 0.45), laps: 0, done: 0, kn: 0, yaw: 0, yv: 0, turn: 0, side: 0, sideT: 0, prog: 0, cutLap: -1 });
+    b.p.cut = false;
     if (T) { place(s, n, b.p); b.z = b.p.h; }
   }
   function grid(b, slot) {                             // dieselben Plätze wie raceGrid im Spiel
@@ -148,8 +161,44 @@ function create(opt) {                                 // opt: { send(text), lap
       const d = (i - j.start + N) % N, len = (j.end - j.start + N) % N + 25;
       if (d <= len) to = s - (d + 70 / T.ds) * T.ds;
     });
-    b.s = to; b.n = clamp(b.n, -7, 7); b.v = 0; b.nv = 0; b.vz = 0; b.air = false; b.beta = 0; b.kn = b.yaw = b.yv = b.turn = 0;
+    b.s = to; b.n = clamp(b.n, -7, 7); b.v = 0; b.nv = 0; b.vz = 0; b.air = false; b.beta = 0; b.kn = b.yaw = b.yv = b.turn = 0; b.p.cut = false;      // nach einem Unfall auf der Abkürzung auf der normalen Strecke
     place(b.s, b.n, b.p); b.z = b.p.h;
+  }
+
+  // ---------------------------------------------------------------- Abkürzung und Zug
+  let race = 0;                                        // Rennzeit in s, danach fährt der Zug (track.trainAt)
+  const tr = { on: false, x0: 0, x1: 0, dir: 1 };
+  /* Entscheidet einmal je Runde kurz vorher und liefert das Tempo (m/s) davor und darauf. Einer, der abkürzt, schaut auf den Fahrplan
+   * und lässt es, wenn der Zug dann dort ist. Manchmal (CUT_DARE) versucht er es trotzdem. */
+  function cutPlan(b, f) {
+    const c = T.t.cut, p = b.p;
+    if (!c) return 0;
+    const M = c.lineLen, slow = 21.5 * f, mid = 27 * f;
+    if (p.on) {
+      const left = M - p.q, turn = p.q < 36 ? 0 : left > 36 ? Math.max(0, left - 36) : -1;   // Bogen, Gerade, Bogen
+      return turn > 0 ? Math.min(mid, Math.sqrt(slow * slow + 34 * turn)) : slow;
+    }
+    const d = ahead(b.s, c.s0), lap = Math.floor(b.s / T.L);
+    if (d > 95) return 0;
+    if (b.cutLap !== lap) {
+      b.cutLap = lap; p.cut = false;
+      if (!b.air && Math.random() < CUT_CHANCE) {
+        const at = race + d / Math.max(18, b.v) + 38 / slow, due = T.t.trainDue(at - 1);     // so ist er am Gleis
+        p.cut = due > 2.4 || Math.random() < CUT_DARE;
+      }
+    }
+    return p.cut ? Math.sqrt(slow * slow + 34 * d) : 0;
+  }
+  function trainHits() {
+    const R = T.t.rail;
+    if (!R) return;
+    T.t.trainAt(race, tr);
+    if (!tr.on) return;
+    list.forEach(function (b) {
+      if (!(b.p.on || (b.air && b.z < T.t.TRAIN.h)) || b.dead > 0 || b.prot > 0 || b.done || Math.abs(b.p.y - R.y) > T.t.TRAIN.half + 1.9 || b.p.x < tr.x0 - 1 || b.p.x > tr.x1 + 1) return;
+      b.shield = 0;
+      if (crash(b)) fx(b, 'hit', [b.id, r3(b.p.x), r3(b.p.y), r3(b.z)]);
+    });
   }
 
   // ---------------------------------------------------------------- Fahren
@@ -187,19 +236,22 @@ function create(opt) {                                 // opt: { send(text), lap
       const band = best === null ? 0 : clamp((best - b.prog) * 0.5, -0.06, 0.05);
       const tb = b.turbo > 0, f = b.skill * (1 + band) * (tb ? 1.04 : 1), vmax = 48.6 * Math.min(1.02, b.skill * (1 + band)) * (tb ? 1 + TURBO_SPEED : 1);
       let want = Math.min(vmax, T.vt[i] >= 59.9 ? 99 : T.vt[i] * f);
+      const inCut = cutPlan(b, f);                     // Tempo auf und vor der Abkürzung, 0 = nicht dort
+      if (inCut) want = p.on ? inCut : Math.min(want, inCut);
       if (b.done) want = 0;
       // Verkehr: andere Autos vor uns umfahren, nicht hineinfahren
       let nt = b.lane * 0.5;
       const kA = T.k[(i + Math.round(b.v * 0.7 / T.ds)) % T.N];
       nt += clamp(kA * 260, -5, 5);                    // Kurveninnenseite
+      if (inCut) nt = clamp(b.lane * 0.4, -2, 2);
       const free = !T.jumpy[i];
-      if (free && !b.item && b.cool <= 0 && b !== lead) for (const q of pads) {
+      if (free && !inCut && !b.item && b.cool <= 0 && b !== lead) for (const q of pads) {
         const d = ahead(b.s, q.s);
         if (d < 70 && Math.abs(q.n - b.n) < 2 + d * 0.16) { nt = q.n; break; }
       }
       b.sideT -= DT;
       for (const o of cars) {
-        if (o.id === b.id || Math.abs(o.z - b.z) > 3) continue;
+        if (o.id === b.id || Math.abs(o.z - b.z) > 3 || !!o.cut !== !!p.on) continue;   // Autos auf dem anderen Weg stören nicht
         let d = ahead(b.s, o.s); if (d > T.L / 2) d -= T.L;
         const dn = o.n - b.n;
         if (d > 0 && d < 8 + b.v * 0.45 && Math.abs(dn) < 2.6) {
@@ -209,7 +261,7 @@ function create(opt) {                                 // opt: { send(text), lap
         }
         if (Math.abs(d) < 4.4 && Math.abs(dn) < 2.2) { if (!o.human) b.n -= (dn >= 0 ? 1 : -1) * 3.5 * DT; if (o.human && d > 0 && b.v > o.v) b.v += (o.v - b.v) * 6 * DT; }
       }
-      nt = clamp(nt, -8.2, 8.2);
+      nt = clamp(nt, p.on ? -4.5 : -8.2, p.on ? 4.5 : 8.2);
       if (!free) nt = clamp(b.n, -6.5, 6.5);
       const lim = Math.min(7, b.v * 0.22), nvT = clamp((nt - b.n) * 1.6, -lim, lim);
       b.nv += (nvT - b.nv) * Math.min(1, 5 * DT);
@@ -218,14 +270,15 @@ function create(opt) {                                 // opt: { send(text), lap
       if (b.v < want) b.v = Math.min(want, b.v + (b.turn ? 0 : tb ? 26 : 13.7) * Math.max(0.03, 1 - Math.pow(b.v / vmax, 3)) * DT);
       else b.v = Math.max(want, b.v - (b.done ? 11 : 19) * DT);
       b.brake = b.v < v0 - 5 * DT;
-      b.s += b.v * DT / clamp(1 - b.n * T.k[i], 0.6, 1.4);
-      const zOld = b.z;
+      b.s += b.v * DT / clamp(1 - b.n * p.k, 0.6, 1.4) * (p.on ? (T.t.cut.s1 - T.t.cut.s0) / T.t.cut.lineLen : 1);
+      const zOld = b.z, was = p.on;
       place(b.s, b.n, p);
+      if (was && !p.on) p.cut = false;
       if (p.gap || p.h < zOld - 0.5) { b.air = true; }
       else if (T.t.crest && b.v * b.v * T.hc[p.i] < -1.15 * G) { b.air = true; b.z = p.h; b.vz = p.hs * b.v; }
       else { b.vz = p.hs * b.v; b.z = p.h; }
       // Bild: Driftwinkel, Neigung der Strasse, Wanken und Nicken
-      const lat = T.k[p.i] * b.v * b.v, drift = Math.abs(lat) > 15 && Math.abs(T.t.bank[p.i]) < 0.3 ? clamp((Math.abs(lat) - 15) / 14, 0, 1) * 0.42 * Math.sign(lat) : 0;
+      const lat = p.k * b.v * b.v, drift = Math.abs(lat) > 15 && Math.abs(T.t.bank[p.i]) < 0.3 ? clamp((Math.abs(lat) - 15) / 14, 0, 1) * 0.42 * Math.sign(lat) : 0;
       b.beta += (drift - b.beta) * Math.min(1, 3.2 * DT);
       if (!p.gap) { b.pitch += (Math.atan(p.hs) - b.pitch) * Math.min(1, 14 * DT); b.roll += (Math.atan(p.gl) - b.roll) * Math.min(1, 14 * DT); }
       b.lean += (clamp(lat / 9.81, -2, 2) * 0.05 - b.lean) * 6 * DT;
@@ -324,10 +377,10 @@ function create(opt) {                                 // opt: { send(text), lap
           if (d < bd) { bd = d; best = o; }
         }
         if (best) {
-          m.n += clamp(best.n - m.n, -(bd < 40 ? 30 : 7) * DT, (bd < 40 ? 30 : 7) * DT);
+          m.n += clamp(clamp(best.n, -9, 9) - m.n, -(bd < 40 ? 30 : 7) * DT, (bd < 40 ? 30 : 7) * DT);
           const p = place(m.s, m.n, m.p || (m.p = {}));
           m.x = p.x; m.y = p.y; m.z = p.gap ? m.z : p.h + 0.6;
-          if (bd < 2.2 && Math.abs(best.n - m.n) < 2) { hitCar(m, best); gone = true; }
+          if (bd < 2.2 && (best.cut || Math.abs(best.n - m.n) < 2)) { hitCar(m, best); gone = true; }
         }
         if (m.t > 90) gone = true;                   // wie HOM.life im Spiel
       } else {
@@ -341,7 +394,7 @@ function create(opt) {                                 // opt: { send(text), lap
           }
         }
         T.t.nearest(m.x, m.y, near, m.z);
-        m.z += (T.t.hAt(near.idx, 0, 0) + 0.55 - m.z) * Math.min(1, 6 * DT);
+        m.z += ((near.cut ? 0 : T.t.rail && T.t.gap[near.idx] ? 5.4 : T.t.hAt(near.idx, 0, 0)) + 0.55 - m.z) * Math.min(1, 6 * DT);
         if (near.dist > HW || m.t > 6) gone = true;
       }
       if (gone) shots.splice(q, 1);
@@ -373,29 +426,30 @@ function create(opt) {                                 // opt: { send(text), lap
     const hy = (b.psi === undefined ? b.p.dir : b.psi) / 2, hz = b.pitch / 2, hx = b.roll / 2;
     const cy = Math.cos(hy), sy = Math.sin(hy), cz = Math.cos(hz), sz = Math.sin(hz), cx = Math.cos(hx), sx = Math.sin(hx);
     const w = cy * cz, x = sy * sz, y = sy * cz, z = cy * sz;            // Drehung um y, dann z, dann x (Reihenfolge YZX)
-    const steer = clamp(-b.beta * 0.7 + T.k[b.p.i] * 2.6, -0.5, 0.5);
+    const steer = clamp(-b.beta * 0.7 + (b.p.k || 0) * 2.6, -0.5, 0.5);
     out({ t: 's', i: b.id, d: [Math.round(clock), r3(b.p.x), r3(b.z), r3(-b.p.y), r3(x * cx + w * sx), r3(y * cx + z * sx), r3(z * cx - y * sx), r3(w * cx - x * sx),
       r3(-b.dip), r3(b.lean), r3(b.dive), r3(steer), r3(b.v),
       (b.brake ? 1 : 0) | (b.dead > 0 ? 2 : 0) | (b.prot > 0 ? 4 : 0) | (b.shield > 0 ? 8 : 0) | (b.done ? 16 : 0) | (b.turbo > 0 ? 32 : 0), r3(b.prog)] });
   }
 
   /* Rund 20-mal je Sekunde. phase wie im Rennen, humans: [{ id, d: letzte Lage, at: Zeit davon }] */
-  function step(now, phase, humans) {
+  function step(now, phase, humans, elapsed) {
     const real = last ? Math.max(0, now - last) : 0, dt = Math.min(0.25, real / 1000);
     last = now;
     /* Die Uhr in den Meldungen muss immer weiterlaufen, auch in der Pause zwischen zwei Rennen und nach einem Aussetzer. Stand sie
      * still, hielt das Spiel ab dem zweiten Rennen jede Meldung für verspätet und die Gegner ruckelten. */
     if (!T || !list.length || (phase !== 'count' && phase !== 'race')) { clock += real; return; }
     clock += real - dt * 1000;
-    acc += dt;
+    acc += dt; race = elapsed === undefined ? race + dt : elapsed;
     const cars = [];
     let best = null, topHuman = -1;
     humans.forEach(function (h) {
       if (!h.d || now - h.at > 1000) return;
       const x = h.d[1], y = -h.d[3], z = h.d[2], fl = h.d[13] | 0;
       T.t.nearest(x, y, near, z);
-      const i = near.idx;
-      cars.push({ id: h.id, human: true, s: i * T.ds + (x - T.t.px[i]) * T.t.tx[i] + (y - T.t.py[i]) * T.t.ty[i], n: -(x - T.t.px[i]) * T.t.ty[i] + (y - T.t.py[i]) * T.t.tx[i],
+      const i = near.idx, cut = near.cut === 1;
+      cars.push(cut ? { id: h.id, human: true, cut: true, s: i * T.ds, n: (x - T.t.cut.ax) * -T.t.cut.uy + (y - T.t.cut.ay) * T.t.cut.ux, x: x, y: y, z: z, v: Math.max(0, h.d[12]), alive: !(fl & 22) }
+        : { id: h.id, human: true, s: i * T.ds + (x - T.t.px[i]) * T.t.tx[i] + (y - T.t.py[i]) * T.t.ty[i], n: -(x - T.t.px[i]) * T.t.ty[i] + (y - T.t.py[i]) * T.t.tx[i],
         x: x, y: y, z: z, v: Math.max(0, h.d[12]), alive: !(fl & 22) });
       cars[cars.length - 1].prog = h.d[14]; cars[cars.length - 1].done = (fl & 16) > 0;
       topHuman = Math.max(topHuman, h.d[14]);
@@ -403,7 +457,7 @@ function create(opt) {                                 // opt: { send(text), lap
     });
     const mine = list.map(function (b) { const o = { id: b.id, human: false, bot: b }; cars.push(o); return o; });
     const sync = function () {
-      mine.forEach(function (o) { const b = o.bot; o.s = b.s; o.n = b.n; o.x = b.p.x; o.y = b.p.y; o.z = b.z; o.v = b.v; o.alive = !(b.dead > 0 || b.prot > 0 || b.done); o.prog = b.prog; o.done = !!b.done; });
+      mine.forEach(function (o) { const b = o.bot; o.s = b.s; o.n = b.n; o.cut = b.p.on; o.x = b.p.x; o.y = b.p.y; o.z = b.z; o.v = b.v; o.alive = !(b.dead > 0 || b.prot > 0 || b.done); o.prog = b.prog; o.done = !!b.done; });
       first = null;                                  // Ziel der Lenkrakete: wer führt von denen, die noch fahren (wie homingLead im Spiel)
       cars.forEach(function (o) { if (!o.done && (!first || o.prog > first.prog)) first = o; });
     };
@@ -416,6 +470,7 @@ function create(opt) {                                 // opt: { send(text), lap
       list.forEach(function (b) { if (b.prog > top) { top = b.prog; lead = b; } });
       list.forEach(function (b) { const ghost = b.dead > 0; drive(b, ghost ? [] : cars.filter(function (o) { return o.human ? o.alive : !(o.bot.dead > 0 || o.bot.done); }), best); items(b, cars); });
       sync();
+      trainHits();
       fly(cars);
     }
     list.forEach(tell);

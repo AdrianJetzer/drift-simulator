@@ -4,6 +4,7 @@
  *  - Grundhöhe: Anstiege, Ebenen, Abfahrten und Buckel entlang der Strecke
  *  - Sprünge: Absprungrampe, Lücke (Wassergraben) und Landerampe entlang der Strecke
  *  - Steilwand: Querneigung, die zur Kurvenaussenseite hin immer steiler wird
+ *  - Bahngleis (nur Rundkurs): Die Strecke führt auf Brücken darüber, die Abkürzung (cut) am Boden quer über das Gleis
  *  - Looping: ein Band, das sich überschlägt. In der Draufsicht steht dafür nur ein kurzes Verbindungsstück.
  */
 (function (DS) {
@@ -39,8 +40,8 @@
     [130, 30], [200, 30], [300, 32]                        // Start-Ziel-Gerade
   ].concat(RALLY, [
     [275, 222],
-    [220, 205], [190, 170], [150, 160], [120, 185], [90, 215], [50, 220], // S-Kurven
-    [22, 195], [25, 150],                                  // mittlere Linkskurve
+    [220, 205], [190, 170], [150, 160], [120, 185], [93, 219], [60, 238], // S-Kurven
+    [32, 233], [19, 215], [18, 195], [18, 175], [18.5, 155], [31, 136],   // Linkskurve, dann gerade für den Sprung über das Gleis
     [60, 128], [110, 122], [146, 122], [160, 116], [166, 102], [160, 88], [146, 82], [110, 82], // enge Haarnadel
     [50, 80], [32, 73], [25, 55], [32, 37], [50, 30]                 // Schlusskurven
   ]);
@@ -78,16 +79,36 @@
     // Furt: auf der Geraden vor dem Ziel taucht die Strasse 40 m lang 36 cm unter Wasser. Damit das Wasser nicht
     // aus der Strecke läuft, liegt davor und danach ein Damm (75 cm), der Wasserspiegel liegt dazwischen.
     const F0 = L - 223, F1 = L - 183;
+    // Bahngleis: gerade von Westen nach Osten quer über die Karte (Skizze des Benutzers). Wo die Strecke es kreuzt, steigt sie auf
+    // BR Meter und führt auf einer Brücke darüber. Dazwischen senkt sie sich, so weit der Platz reicht.
+    const RAIL_Y = 183, BR = 6.2, X = [];
+    for (let k = 0; k < dense.length; k++) {
+      const a = dense[k], b = dense[(k + 1) % dense.length];
+      if ((a[1] - RAIL_Y) * (b[1] - RAIL_Y) <= 0 && a[1] !== b[1]) X.push(sAt[k] + (sAt[k + 1] - sAt[k]) * (RAIL_Y - a[1]) / (b[1] - a[1]));
+    }
+    // Abkürzung: vom Sumpf (nach Osten) links ab, eben über das Gleis und auf die obere Gerade (nach Westen)
+    const CUT_X = 300, C = [];
+    for (let k = 0; k < dense.length; k++) {
+      const a = dense[k], b = dense[(k + 1) % dense.length];
+      if (a[1] > 140 && (a[0] - CUT_X) * (b[0] - CUT_X) <= 0 && a[0] !== b[0]) C.push(sAt[k] + (sAt[k + 1] - sAt[k]) * (CUT_X - a[0]) / (b[0] - a[0]));
+    }
+    const RAMPS = [[C[0] + 18, 0], [X[0] - 8, BR], [X[0] + 8, BR], [C[1] - 18, 0], [C[1] + 18, 0], [X[1] - 17, BR], [X[1] + 24, BR],
+      [(X[1] + X[2]) / 2 + 4, 4], [X[2] - 19, BR], [X[2] + 19, BR], [(X[2] + X[3]) / 2, 1], [X[3] - 25, 5.9], [X[3] - 9, 5.9], [X[3] + 64, 0]];
+    // Vierte Kreuzung (Wunsch: «die letzte Brücke oben links ist natürlich ein Gap Jump»): keine Brücke, sondern eine Lücke von 14 m
+    // über dem Gleis. Die kleine Rampe hebt an, gelandet wird im Gefälle.
     // Ziel-Kicker: Rampe 20 m lang und 6 m hoch, Kante 20 m vor der Start-Ziel-Linie, beim ersten Scannerpaar. Davor
     // 25 m gerade nach der Kurve. Man fliegt über die Linie mitten durch die Lichtshow und landet auf der Start-Ziel-Geraden
     // (ein Sprung ohne Lücke wie auf der Achterbahn).
     return {
-      dense: dense, jumps: [{ s: L - 20, ramp: 20, height: 6, gap: 0, land: 0, landH: 0, fog: true }], banks: [],
-      dirt: [{ s0: sAt[RALLY0 * 40] - 6, s1: sAt[(RALLY1 - 1) * 40] + 10 }],
+      dense: dense, jumps: [{ s: L - 20, ramp: 20, height: 6, gap: 0, land: 0, landH: 0, fog: true },
+        { s: X[3] - 7, ramp: 14, height: 1.2, gap: 14, land: 0, landH: 0, rail: true }], banks: [],
+      dirt: [{ s0: sAt[RALLY0 * 40] - 6, s1: X[0] - 14 }],      // bis zur ersten Brücke
       rocks: [{ s0: L - 405, s1: L - 315 }],      // Steinfeld: Schotter und Steine in allen Grössen
       fords: [{ s0: F0, s1: F1, level: 0.36 }],
-      hills: [[F0 - 48, 0], [F0 - 24, 0.75], [F0 - 14, 0.75], [F0 + 4, 0], [F1 - 4, 0], [F1 + 14, 0.75], [F1 + 24, 0.75],
-        [F1 + 48, 0]]
+      rail: { y: RAIL_Y, x0: -95, x1: 470 },      // x0, x1 = Tunnelportale
+      cut: { s0: C[0], s1: C[1] },
+      hills: RAMPS.concat([[F0 - 48, 0], [F0 - 24, 0.75], [F0 - 14, 0.75], [F0 + 4, 0], [F1 - 4, 0], [F1 + 14, 0.75], [F1 + 24, 0.75],
+        [F1 + 48, 0]])
     };
   }
 
@@ -317,7 +338,7 @@
       }
       return {
         start: (lip - nR + N) % N, lip: lip % N, gapEnd: (lip + nG) % N, end: (lip + nG + nL) % N,
-        height: jd.height, landH: jd.landH, gapLen: nG * ds, fog: !!jd.fog, over: !!jd.over
+        height: jd.height, landH: jd.landH, gapLen: nG * ds, fog: !!jd.fog, over: !!jd.over, rail: !!jd.rail
       };
     });
     const bankK = new Float32Array(N).fill(1 / (made.bankRadius || 55));   // Krümmung, auf die die Steilwand abgestimmt ist
@@ -452,6 +473,80 @@
       for (let i = 0; i < N; i++) if (Math.hypot(px[i] - cx, py[i] - cy) < R) cz[i] = 1;
       crossings.push({ x: cx, y: cy, h: hA[bi], low: hA[bj], top: bi, under: bj, radius: R });
     });
+    // ---------------- Bahngleis, Abkürzung und Zug
+    const rail = made.rail || null, RAIL_FREE = 6;        // so weit neben der Gleismitte bleibt der Raum unter den Brücken frei
+    if (rail) for (let i = 0; i < N; i++) {
+      for (let e = 0; e < 2; e++) for (let o = -1; o <= 1; o += 0.25) {
+        const k = (i + e) % N;
+        if (Math.abs(py[k] + tx[k] * o * hw - rail.y) < RAIL_FREE && hA[k] > 4) span[i] = 1;
+      }
+      if (span[i]) dirt[i] = 0;
+    }
+    /* Abkürzung (cut): ein gerader, ebener Weg vom Punkt A auf der Strecke zum Punkt B weiter vorn, schmaler als die Strecke, an beiden
+     * Enden ausgestellt. Für alle, die nearest und surface fragen, sieht er aus wie ein Stück Strecke gleicher Breite: dist ist so
+     * verschoben, dass der Rand bei width / 2 liegt, idx zählt gleichmässig von A nach B (so stimmen Runde und Platz im Rennen). */
+    let cut = null;
+    if (made.cut) {
+      const iA = idxOf(made.cut.s0), iB = idxOf(made.cut.s1), ax = px[iA], ay = py[iA], len = Math.hypot(px[iB] - ax, py[iB] - ay);
+      const ux = (px[iB] - ax) / len, uy = (py[iB] - ay) / len, W = 7.5, FL = 6.5, FQ = 11;
+      cut = { iA: iA, iB: iB, ax: ax, ay: ay, ux: ux, uy: uy, len: len, railQ: rail ? (rail.y - ay) / uy : -1, W: W };
+      const slope = function (q) { const e = Math.min(q, len - q) - hw, f = clamp(1 - e / FQ, 0, 1); return (q < len / 2 ? -1 : 1) * 2 * FL * f / FQ * (e < 0 ? 0 : 1); };
+      cut.half = function (q) { const f = clamp(1 - (Math.min(q, len - q) - hw) / FQ, 0, 1); return W + FL * f * f; };
+      cut.locate = function (x, y, o) {                 // q = Weg ab A, u = Seite (links positiv), pen = über dem Rand (negativ = drin)
+        const dx = x - ax, dy = y - ay, q = dx * ux + dy * uy, u = -dx * uy + dy * ux, m = slope(q), l = Math.sqrt(1 + m * m), sg = u < 0 ? -1 : 1;
+        o.q = q; o.u = u; o.pen = q < 0 || q > len ? 1e9 : (Math.abs(u) - cut.half(q)) / l;
+        o.nx = (-uy * sg - ux * m) / l; o.ny = (ux * sg - uy * m) / l;
+        return o;
+      };
+      // Fahrlinie für die Gegner: von der Strecke in einem Bogen hinein, gerade durch und in einem Bogen wieder hinaus
+      const B = Math.round(22 / ds), raw = [], bez = function (a, b, c) { for (let k = 0; k < 24; k++) { const t = k / 24, w = 1 - t; raw.push([w * w * a[0] + 2 * w * t * b[0] + t * t * c[0], w * w * a[1] + 2 * w * t * b[1] + t * t * c[1]]); } };
+      const A0 = [px[iA - B], py[iA - B]], B1 = [px[iB + B], py[iB + B]];
+      bez(A0, [ax, ay], [ax + ux * 22, ay + uy * 22]);
+      raw.push([ax + ux * len / 2, ay + uy * len / 2]);
+      bez([px[iB] - ux * 22, py[iB] - uy * 22], [px[iB], py[iB]], B1);
+      raw.push(B1);
+      const at = [0], line = [];
+      for (let k = 1; k < raw.length; k++) at.push(at[k - 1] + Math.hypot(raw[k][0] - raw[k - 1][0], raw[k][1] - raw[k - 1][1]));
+      const LL = at[at.length - 1], M = Math.round(LL);
+      for (let m = 0, k = 0; m <= M; m++) {
+        const s = LL * m / M;
+        while (k < raw.length - 2 && at[k + 1] < s) k++;
+        const f = (s - at[k]) / (at[k + 1] - at[k]);
+        line.push([raw[k][0] + (raw[k + 1][0] - raw[k][0]) * f, raw[k][1] + (raw[k + 1][1] - raw[k][1]) * f]);
+      }
+      cut.line = line; cut.lineLen = LL; cut.s0 = (iA - B) * ds; cut.s1 = (iB + B) * ds;
+    }
+    const cq = { q: 0, u: 0, pen: 0, nx: 0, ny: 0 };
+    /* Fahrplan: alles folgt aus der Rennzeit t (s), darum sehen alle den Zug am selben Ort, ohne Meldung. TRAIN.at = Abfahrten im
+     * Tunnel, abwechselnd von Westen und von Osten. Eine Fahrt dauert
+     * 15.8 s, zwischen zwei Abfahrten müssen darum mindestens 16 s liegen. */
+    const TRAIN = { len: 80.5, v: 42, half: 1.5, h: 4.7, at: [9, 25.5, 42, 58.5, 75, 91, 107, 123.5, 139.5, 156, 172], round: 189 };
+    let trainAt = null, trainDue = null;
+    if (rail) {
+      const wrap = function (t) { return ((t % TRAIN.round) + TRAIN.round) % TRAIN.round; };
+      const HIDE = 8, WAY = rail.x1 - rail.x0 + 2 * HIDE + TRAIN.len;
+      /* o: on = unterwegs, dir = 1 nach Osten oder -1, x = Spitze, x0 bis x1 = Bereich, den er belegt */
+      trainAt = function (t, o) {
+        o.on = false; o.dir = 1; o.x = rail.x0 - HIDE;
+        if (t >= 0) { t = wrap(t); for (let k = 0; k < TRAIN.at.length; k++) {
+          const d = (t - TRAIN.at[k]) * TRAIN.v;
+          if (d >= 0 && d <= WAY) { o.on = true; o.dir = k % 2 ? -1 : 1; o.x = o.dir > 0 ? rail.x0 - HIDE + d : rail.x1 + HIDE - d; o.k = k; }
+        } }
+        o.x0 = o.dir > 0 ? o.x - TRAIN.len : o.x; o.x1 = o.dir > 0 ? o.x : o.x + TRAIN.len;
+        return o;
+      };
+      /* Wie lange noch, bis der Zug den Übergang belegt (s)? 0 = er ist gerade dort, 99 = lange nicht */
+      const cx = cut ? cut.ax + cut.ux * cut.railQ : 0, near = cut ? cut.W + 1 : 0;
+      trainDue = function (t) {
+        if (t < 0) return 99;
+        t = wrap(t);
+        for (let k = 0; k < TRAIN.at.length; k++) {
+          const way = k % 2 ? rail.x1 + HIDE - cx - near : cx - near - rail.x0 + HIDE, a = TRAIN.at[k] + way / TRAIN.v, b = a + (TRAIN.len + 2 * near) / TRAIN.v;
+          if (t < b) return Math.max(0, a - t);
+        }
+        return 99;
+      };
+    }
     const zoned = crossings.length > 0;
     /* Sprung über die eigene Strecke (jumps[].over): Auch dort liegen in der Draufsicht zwei Fahrbahnen übereinander.
      * over: 1 = Strasse unten, 2 = Rampe, Lücke und Landung; overH = Höhe, in der man dort unterwegs ist (über der Lücke
@@ -481,13 +576,14 @@
       return Math.abs(b) * BANK_H * u * u;
     };
 
-    const tmp = { dist: 0, idx: 0, seg: 0, t: 0, nx: 0, ny: 0 };
+    const tmp = { dist: 0, idx: 0, seg: 0, t: 0, nx: 0, ny: 0, cut: 0 };
     const track = {
       name: def.name, N: N, ds: ds, px: px, py: py, tx: tx, ty: ty, curv: curv, width: width, length: length,
       bbox: { minX: minX, maxX: maxX, minY: minY, maxY: maxY },
       gap: gap, bank: bank, dirt: dirt, ford: ford, fordLevel: fordLevel, rock: rock, jumps: jumps, loops: loops, loopAt: loopAt, span: span, crossings: crossings, over: over, overs: overs, bankK: bankK, bankHeight: BANK_H, bankSlope: BANK_SLOPE, bankCurv: 1 / (made.bankRadius || 55), closeError: made.closeError || 0,
       hasHeight: jumps.length > 0 || made.banks.length > 0 || hills.length > 0 || loops.length > 0,
       high: hills.length > 0 || loops.length > 0,       // echte Höhenunterschiede: die Kamera von oben fährt mit
+      rail: rail, cut: cut, TRAIN: TRAIN, trainAt: trainAt, trainDue: trainDue,   // Bahngleis, Abkürzung, Zug (sonst null)
       area: made.area || 0,                             // Testfläche: Radius der Scheibe um (0, 0), sonst 0
       crest: !!made.crest,                              // Kuppen heben das Auto ab, Gefälle beschleunigt
       /* Abstand eines Punkts zur Mittellinie, Index des nächsten Stützpunkts und Richtung nach aussen.
@@ -524,6 +620,14 @@
         out.dist = Math.sqrt(bd); out.idx = bi; out.seg = seg; out.t = st;
         // Richtung von der Mittellinie zum Punkt (für die Leitplanken)
         if (out.dist > 1e-6) { out.nx = -bqx / out.dist; out.ny = -bqy / out.dist; } else { out.nx = 0; out.ny = 0; }
+        out.cut = 0;                                // 1 = auf der Abkürzung (oder näher an deren Rand als an dem der Strecke)
+        if (cut && out.dist > hw) {
+          cut.locate(x, y, cq);
+          if (cq.pen < out.dist - hw) {
+            out.cut = 1; out.dist = Math.max(0, hw + cq.pen); out.nx = cq.nx; out.ny = cq.ny; out.t = 0;
+            out.idx = out.seg = Math.round(cut.iA + (cut.iB - cut.iA) * clamp((cq.q - hw) / (cut.len - 2 * hw), 0, 1));
+          }
+        }
         return out;
       },
       onTrack: function (x, y) {
@@ -540,6 +644,12 @@
       surface: function (x, y, out, z) {
         track.nearest(x, y, tmp, z);
         const i = tmp.seg, t = tmp.t, k = tmp.idx;
+        out.cut = tmp.cut;
+        if (tmp.cut) {                              // eben am Boden
+          out.h = 0; out.gap = false; out.gl = 0; out.b = 0; out.lx = -cut.uy; out.ly = cut.ux; out.seg = i; out.hs = 0; out.hc = 0; out.loop = 0;
+          out.lat = tmp.dist * (tmp.nx * out.lx + tmp.ny * out.ly >= 0 ? 1 : -1);
+          return out;
+        }
         const lx = -ty[k], ly = tx[k];
         const lat = tmp.dist * (tmp.nx * lx + tmp.ny * ly >= 0 ? 1 : -1);
         const b = bank[i] + (bank[(i + 1) % N] - bank[i]) * t;

@@ -232,6 +232,16 @@
       chain(mudMix, mudMod, mudOut, mudEnd);
       chain(loop(wanderBuf, 2.3), gain(0.55), mudMod.gain);
 
+      // ---- Zug: tiefes Rollen, dazu das Rattern über die Schienenstösse (im Takt der Räder)
+      const trainMix = gain(1), trainOut = gain(0), clack = gain(0.35);
+      chain(loop(white, 0.4), filter('lowpass', 150, 0.8), gain(3.2), trainMix);
+      chain(loop(white, 0.7), filter('bandpass', 620, 0.7), clack, trainMix);
+      const clackBuf = ctx.createBuffer(1, Math.round(sr * 0.62), sr);
+      (function () { const d = clackBuf.getChannelData(0); [0, 0.085, 0.31, 0.395].forEach(function (s) { for (let i = Math.round(s * sr), n = 0; n < sr * 0.06 && i < d.length; i++, n++) d[i] += Math.exp(-n / (sr * 0.014)); }); })();
+      chain(loop(clackBuf, 1), gain(1.5), clack.gain);
+      const trainEnd = filter('highpass', 35, 0.7), trainGate = gate(trainEnd, master);
+      chain(trainMix, trainOut, trainEnd);
+
       // ---- Fahrtwind
       const windLp = filter('lowpass', 400, 0.5), wind = gain(0);
       chain(noise, windLp, wind, bus);
@@ -255,7 +265,8 @@
           set(scrub.gain, 0.06 * I, t, 0.05);
           set(rumble.gain, 0.2 * I, t, 0.05);
           raspGate(p.load > 0.02 && p.rpm > 2200, t); tyreGate(I > 0.002, t);
-          waterGate(p.water > 0, t); mudGate(p.mud > 0, t); gravelGate(p.gravel > 0, t);
+          waterGate(p.water > 0, t); mudGate(p.mud > 0, t); gravelGate(p.gravel > 0, t); trainGate(p.train > 0, t);
+          set(trainOut.gain, 0.95 * clamp(p.train || 0, 0, 1), t, 0.08);
           const w = clamp(p.speed / 60, 0, 1.3);
           set(wind.gain, 0.11 * w * w, t, 0.2);
           set(windLp.frequency, 300 + 22 * p.speed, t, 0.2);
@@ -342,6 +353,29 @@
           }
         },
         /* Feuern ohne Raketen: trockenes Klicken */
+        /* Horn der Lok: drei Töne zusammen, ein kurzer Pfiff. a = 0..1 */
+        horn: function (a) {
+          const t = ctx.currentTime, lp = filter('lowpass', 1900, 0.8), out = gain(0.8 * a);
+          chain(lp, out, fx);
+          [[0, 0.55]].forEach(function (b) {
+            [277, 349, 415].forEach(function (f, i) {
+              const o = ctx.createOscillator(), g = gain(0);
+              o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.97, t + b[0]); o.frequency.exponentialRampToValueAtTime(f, t + b[0] + 0.08);
+              g.gain.setValueAtTime(0.0008, t + b[0]); g.gain.exponentialRampToValueAtTime(0.42 - i * 0.06, t + b[0] + 0.05);
+              g.gain.setValueAtTime(0.42 - i * 0.06, t + b[0] + b[1] - 0.12); g.gain.exponentialRampToValueAtTime(0.0008, t + b[0] + b[1]);
+              chain(o, g, lp); o.start(t + b[0]); o.stop(t + b[0] + b[1] + 0.02);
+            });
+          });
+        },
+        /* Glocke am Bahnübergang, ein Schlag */
+        bell: function (a) {
+          const t = ctx.currentTime;
+          [[880, 0.62, 0.5], [1319, 0.34, 0.34], [2217, 0.22, 0.18]].forEach(function (q) {
+            const o = ctx.createOscillator(), g = gain(0);
+            o.frequency.value = q[0]; g.gain.setValueAtTime(q[1] * a, t); g.gain.exponentialRampToValueAtTime(0.0006, t + q[2]);
+            chain(o, g, fx); o.start(t); o.stop(t + q[2] + 0.02);
+          });
+        },
         empty: function () {
           const t = ctx.currentTime, o = ctx.createOscillator(), g = gain(0);
           o.type = 'square'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.05);
@@ -548,6 +582,7 @@
       p.mud = s.mud || 0;
       p.gravel = s.gravel || 0;
       p.dirt = s.dirt || 0;
+      p.train = s.train || 0;
       if (!graph || ctx.state !== 'running') { wasBoost = s.boost; return; }
       graph.apply(p);
       if (s.boost && !wasBoost) graph.whoosh();
@@ -564,6 +599,8 @@
     pickup: function () { if (graph && ctx.state === 'running') graph.pickup(); },
     shield: function (on) { if (graph && ctx.state === 'running') graph.shield(on); },
     empty: function () { if (graph && ctx.state === 'running') graph.empty(); },
+    horn: function (a) { if (graph && ctx.state === 'running') graph.horn(a); },
+    bell: function (a) { if (graph && ctx.state === 'running') graph.bell(clamp(a, 0.02, 1)); },
     boom: function (a, type) {
       if (!graph || ctx.state !== 'running') return;
       const now = ctx.currentTime;

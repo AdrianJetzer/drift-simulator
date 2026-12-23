@@ -167,7 +167,7 @@ function create(opt) {
   const timers = [setInterval(raceTick, 100), setInterval(function () {
     if (!bots.list.length) return;
     const now = Date.now();
-    bots.step(now, room.phase, members().filter(function (c) { return room.racers.has(c.id) && now > room.quiet; }).map(function (c) { return { id: c.id, d: c.last, at: c.lastAt }; }));
+    bots.step(now, room.phase, members().filter(function (c) { return room.racers.has(c.id) && now > room.quiet; }).map(function (c) { return { id: c.id, d: c.last, at: c.lastAt }; }), (now - room.start) / 1000);
   }, 50)];
   function raceJoin(c) {
     c.prog = 0;

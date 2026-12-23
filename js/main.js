@@ -245,6 +245,7 @@
   // Alles, was zur gewählten Strecke gehört, hängt an dieser Gruppe und wird beim Streckenwechsel neu gebaut
   const world = new THREE.Group();
   scene.add(world);
+  const train = { view: null, at: { on: false, dir: 1, x: 0, x0: 0, x1: 0 }, due: 99, free: 0, horn: -1, bell: 0 };   // Zug, siehe trainStep
   function clearWorld() {
     world.traverse(function (o) {
       if (o.geometry) o.geometry.dispose();
@@ -291,6 +292,24 @@
   }
 
   let boardSpots = [];
+  /* Führt der linke Rand von Abschnitt i in die Abkürzung? Dort steht keine Leitplanke. */
+  function cutMouth(i) {
+    const c = track.cut, o = track.width / 2 + 0.1, m = (i + 0.5), k = (i + 1) % track.N;
+    if (!c || (Math.abs(m - c.iA) > 20 && Math.abs(m - c.iB) > 20)) return false;
+    c.locate((track.px[i] + track.px[k]) / 2 - track.ty[i] * o, (track.py[i] + track.py[k]) / 2 + track.tx[i] * o, cutQ);
+    return cutQ.pen < 0;
+  }
+  const cutQ = { q: 0, u: 0, pen: 0, nx: 0, ny: 0 };
+  /* Zu nah am Gleis, am Tunnel oder an der Abkürzung für Bäume und Tafeln? */
+  function byRail(x, y, m) {
+    const r = track.rail;
+    if (!r) return false;
+    if (Math.abs(y - r.y) < 5 + m && x > r.x0 - 110 && x < r.x1 + 110) return true;
+    if (Math.abs(y - r.y) < 32 + m && (x < r.x0 + 6 + m || x > r.x1 - 6 - m)) return true;
+    if (!track.cut) return false;
+    track.cut.locate(x, y, cutQ);
+    return cutQ.pen < m;
+  }
   const loopMats = [];             // Materialien des Loopings: von oben gesehen wird er durchsichtig, solange das Auto darin fährt
   const spanMats = [];             // ebenso die Brücke, solange das Auto darunter durchfährt
   /* Testfläche: Asphaltscheibe mit Linien alle 20 m (alle 100 m kräftiger), damit man Tempo und Rutschen sieht, und drei
@@ -383,7 +402,7 @@
       const pos = [];
       const P3 = function (k, off) { k %= N; return [track.px[k] - track.ty[k] * off, 0.03, -(track.py[k] + track.tx[k] * off)]; };
       track.jumps.forEach(function (j) {
-        if (j.over) return;                          // dort führt die eigene Strasse durch
+        if (j.over || j.rail) return;                // dort führt das Gleis oder die eigene Strasse durch
         for (let i = j.lip; i !== j.gapEnd; i = (i + 1) % N) {
           const L0 = P3(i, hw), R0 = P3(i, -hw), L1 = P3(i + 1, hw), R1 = P3(i + 1, -hw);
           [R0, R1, L1, R0, L1, L0].forEach(function (p) { pos.push(p[0], p[1], p[2]); });
@@ -431,7 +450,8 @@
       const o0 = side * hw, o1 = side * (hw + T);
       for (let i = 0; i < N; i++) {
         if (track.loopAt[i] || track.span[i]) continue;   // Looping und Brücke haben eigene Leitplanken
-        if (track.gap[i] && track.over[i]) continue;      // Sprung über die eigene Strecke: unten keine Planken quer über die Strasse
+        if (side > 0 && cutMouth(i)) continue;            // Einfahrt und Ausfahrt der Abkürzung
+        if (track.gap[i] && (track.over[i] || track.rail)) continue;      // Sprung über das Gleis oder über die eigene Strecke: unten keine Planken quer über die Strasse
         // Aussenseite enger Kurven rot-weiss, sonst hell-grau im Wechsel (Bewegungsreferenz)
         const warn = -side * track.curv[i] > 1 / 45;
         const cl = warn ? ((i >> 1) % 2 ? LIGHT : RED) : ((i >> 2) % 2 ? LIGHT : GREY);
@@ -470,7 +490,7 @@
   })();
 
   // --- Brücke: Fahrbahn auf Pfeilern statt auf einer Mauer (track.span)
-  if (track.crossings.length) (function () {
+  if (track.span.some(function (v) { return v; })) (function () {
     const N = track.N, hw = track.width / 2, H = 0.8, T = 0.35, DEEP = 1.4;
     const road = [], ruv = [], pos = [], col = [];
     const LIGHT = [0.82, 0.84, 0.87], GREY = [0.56, 0.59, 0.64], WHITE = [0.92, 0.92, 0.9], CONC = [0.66, 0.66, 0.64], CONC2 = [0.55, 0.55, 0.53];
@@ -524,7 +544,7 @@
         if (!track.span[j] && Math.hypot(track.px[i] - track.px[j], track.py[i] - track.py[j]) < hw + 8) free = false;
       }
       const h = track.hAt(i, 0, 0) - DEEP;
-      if (!free || h < 2) continue;
+      if (!free || h < 2 || track.rail) continue;                   // die kurzen Brücken über das Gleis brauchen keine
       const pier = new THREE.Mesh(new THREE.BoxGeometry(2.6, h, 14), conc);
       pier.position.set(track.px[i], h / 2, -track.py[i]);
       pier.rotation.y = Math.atan2(track.ty[i], track.tx[i]);
@@ -621,7 +641,7 @@
           const tx = track.tx[j], ty = track.ty[j];
           for (let d = 8; d < 260; d += 1) {
             const x = track.px[j] + tx * d, y = track.py[j] + ty * d;
-            const free = function (off, min) { return track.nearest(x - ty * off, y + tx * off, tmp).dist > hw + min; };
+            const free = function (off, min) { return !byRail(x - ty * off, y + tx * off, min) && track.nearest(x - ty * off, y + tx * off, tmp).dist > hw + min; };
             if (track.loops.some(function (l) { return l.covers(x, y, 14); })) continue;       // nicht im Looping
             if (free(0, 8) && free(BW / 2, 3) && free(-BW / 2, 3)) { spots.push({ x: x, y: y, tx: tx, ty: ty }); break; }
           }
@@ -672,7 +692,7 @@
     while (list.length < 190 && guard++ < 5000) {
       const x = bb.minX - 90 + r() * (bb.maxX - bb.minX + 180);
       const y = bb.minY - 90 + r() * (bb.maxY - bb.minY + 180);
-      if (track.nearest(x, y, tmp).dist < track.width / 2 + 11) continue;
+      if (track.nearest(x, y, tmp).dist < track.width / 2 + 11 || byRail(x, y, 3)) continue;
       if (track.loops.some(function (l) { return l.covers(x, y, 6); })) continue;                  // keine Bäume im Looping
       if (boardSpots.some(function (s) { return Math.hypot(s.x - x, s.y - y) < 16; })) continue;   // keine Bäume in den Werbetafeln
       list.push([x, y, 0.7 + r() * 0.8, r()]);
@@ -685,7 +705,7 @@
       spots.push([t[0], t[1], t[2] * (kind === 'tanne' ? 0.95 : 1), t[3], kind]);
       for (let k = Math.floor(r3() * 2.6); k > 0; k--) {             // Büsche am Fuss
         const a = r3() * 6.283, d = 2.2 + r3() * 3.5, x = t[0] + Math.cos(a) * d, y = t[1] + Math.sin(a) * d, z = r3();
-        if (!phone && track.nearest(x, y, tmp).dist > track.width / 2 + 7) spots.push([x, y, 0.6 + 0.7 * z, r3(), 'busch']);
+        if (!phone && !byRail(x, y, 0.5) && track.nearest(x, y, tmp).dist > track.width / 2 + 7) spots.push([x, y, 0.6 + 0.7 * z, r3(), 'busch']);
       }
     });
     world.add(DS.Trees.build(spots, rng, SUN_DIR));
@@ -693,6 +713,7 @@
   buildMud();
   buildFord();
   buildRocks();
+  train.view = track.rail ? DS.Train.build(track, world, noiseTexture) : null;
   if (LIGHT_SHOW) buildLightShow();
   if (!track.area) { buildPuddles(); buildPads(); } else { puddles = []; pads = []; }   // Testfläche: leer
   buildFogBank();
@@ -1373,7 +1394,77 @@
       * (1 - fogSm(Math.abs(lat), FOG.half - soft, FOG.half + soft))
       * fogSm(hz, FOG.z0 - soft, FOG.z0 + soft) * (1 - fogSm(hz, FOG.z1 - soft, FOG.z1 + soft));
   }
+  /* Nebelfetzen (Wunsch: «wenn ich durch den Nebel springe, dann sollten Nebelfetzen mit dem Auto mitfliegen»): Wer durch die Bank
+   * fährt, nimmt Fetzen an Dach, Flanken und Heck mit. Sie folgen dem Auto erst ganz, dann immer weniger (der Fahrtwind reisst sie nach
+   * hinten ab), wachsen und lösen sich auf. Gilt für alle Autos. Fester Vorrat, gleiches Material wie die Bank, also kein neuer Shader. */
+  const wispTex = (function () {                    // zerrissene Schwaden: viele dünne, gebogene Fäden statt weicher Bälle
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), r = rng(4417);
+    g.lineCap = 'round';
+    for (let k = 0; k < 26; k++) {
+      let x = 26 + r() * 50, y = 40 + r() * 48, a = (r() - 0.5) * 0.9;
+      const bend = (r() - 0.5) * 0.22, wide = 2 + r() * 7, n = 9 + Math.floor(r() * 10);
+      for (let i = 0; i < n; i++) {
+        const f = Math.sin((i + 0.5) / n * Math.PI), rad = wide * (0.4 + f) + 1.5, edge = Math.max(0, 1 - Math.pow(Math.hypot(x - 64, y - 64) / 58, 3));
+        const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+        gr.addColorStop(0, 'rgba(255,255,255,' + (0.3 * f * edge).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+        a += bend; x += Math.cos(a) * 4.2; y += Math.sin(a) * 4.2;
+      }
+    }
+    return new THREE.CanvasTexture(c);
+  })();
+  const wisps = [], WISP = { n: 130, rate: 40, cling: 1.0 };
+  let wispNext = 0;
+  for (let k = 0; k < WISP.n; k++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTex, color: new THREE.Color(0.88, 0.84, 0.79), transparent: true, depthWrite: false, opacity: 0 }));
+    sp.visible = false; sp.renderOrder = 5; sp.layers.set(1);
+    scene.add(sp);
+    wisps.push({ sp: sp, g: null, t: 0, life: 1, size: 1, op: 0, spin: 0, vx: 0, vy: 0, vz: 0 });
+  }
+  const wispAt = new THREE.Vector3();
+  function wispSource(g, dt, on) {                    // g = Gruppe eines Autos, on = sichtbar
+    const u = g.userData, p = g.position;
+    if (!u.wisp) u.wisp = { x: p.x, y: p.y, z: p.z, dx: 0, dy: 0, dz: 0, cling: 0, acc: 0 };
+    const w = u.wisp;
+    w.dx = p.x - w.x; w.dy = p.y - w.y; w.dz = p.z - w.z; w.x = p.x; w.y = p.y; w.z = p.z;
+    const d = Math.hypot(w.dx, w.dy, w.dz);
+    if (d > 8) { w.dx = w.dy = w.dz = 0; w.cling = 0; return; }      // versetzt (Neustart): Fetzen bleiben, wo sie sind
+    if (!on || d < 3 * dt) { w.cling = 0; return; }
+    w.cling = fogInside(p.x, -p.z, p.y + 0.8, 1) > 0.15 ? 1 : Math.max(0, w.cling - dt / WISP.cling);
+    w.acc += WISP.rate * w.cling * dt;
+    while (w.acc >= 1) {
+      w.acc -= 1;
+      const q = wisps[wispNext++ % WISP.n], R = Math.random, side = R() < 0.5 ? -1 : 1, top = R() < 0.45;
+      wispAt.set(-2.3 + R() * 2.6, top ? 1.35 + R() * 0.35 : 0.35 + R() * 0.8, top ? (R() - 0.5) * 1.7 : side * (0.95 + R() * 0.3));
+      g.localToWorld(wispAt);
+      q.g = g; q.t = 0; q.life = 0.7 + R() * 1.0; q.size = 0.6 + R() * 0.9; q.op = (0.3 + R() * 0.35) * (0.4 + 0.6 * w.cling); q.spin = (R() - 0.5) * 2;
+      q.vx = (R() - 0.5) * 1.6; q.vy = 0.2 + R() * 0.9; q.vz = (R() - 0.5) * 1.6;
+      q.sp.position.copy(wispAt); q.sp.material.rotation = R() * 6.28; q.sp.visible = true;
+    }
+  }
+  function updateWisps(dt) {
+    if (fogBank && dt > 0) {
+      wispSource(carView.group, dt, carView.group.visible);
+      net.remotes.forEach(function (r) { wispSource(r.group, dt, r.visible); });
+    }
+    for (let k = 0; k < WISP.n; k++) {
+      const q = wisps[k], sp = q.sp;
+      if (!q.g) continue;
+      q.t += dt;
+      const a = q.t / q.life, w = q.g.userData.wisp;
+      if (a >= 1 || !fogBank) { q.g = null; sp.visible = false; continue; }
+      const follow = 1 - 0.14 * a;                // hängt erst am Auto, bleibt dann zurück
+      sp.position.x += w.dx * follow + q.vx * dt; sp.position.y += w.dy * follow + q.vy * dt; sp.position.z += w.dz * follow + q.vz * dt;
+      sp.material.rotation += q.spin * dt;
+      const s = q.size * (1 + 1.9 * a);
+      sp.scale.set(s * 1.7, s, 1);
+      const near = fogSm(sp.position.distanceTo(camera.position), 1.5, 5);      // nie als weisse Wand vor der Kamera
+      sp.material.opacity = q.op * near * Math.min(1, a * 9) * (1 - a) * 1.5;
+    }
+  }
   function updateFog(dt) {
+    updateWisps(dt);
     const u = fogVeil.material.uniforms;
     u.uTime.value += dt;
     if (!fogBank) { u.uAlpha.value = 0; return; }
@@ -2440,6 +2531,7 @@
     if (fireMissile()) salvo.wait = SALVO_GAP;
     if (ammo <= 0) salvo.on = false;
   }
+  function inTrain(x, y, z, r) { const a = train.at; return a.on && z < track.TRAIN.h && Math.abs(y - track.rail.y) < track.TRAIN.half + r && x > a.x0 - r && x < a.x1 + r; }
   function updateMissiles(dt) {
     fireCool = Math.max(0, fireCool - dt);
     salvoStep(dt);
@@ -2458,7 +2550,7 @@
       const steps = m.homing ? 0 : Math.max(1, Math.ceil(m.v * dt / 0.5)), h = dt / Math.max(1, steps);
       for (let k = 0; k < steps && !exploded; k++) {
         let gh = 0, gap = false;
-        if (track.hasHeight) { track.surface(m.x, m.y, surfM, m.z); gh = surfM.h; gap = surfM.gap; }
+        if (track.hasHeight) { track.surface(m.x, m.y, surfM, m.z); gh = surfM.h; gap = surfM.gap; if (gap && track.rail) gh = 5.4; }   // über dem Gleis nicht in die Lücke tauchen
         if (m.lit) m.vz += ((gh + MSL.alt - m.z) * 7 - m.vz) * Math.min(1, h * 6);   // folgt dem Gelände
         else m.vz -= 9.81 * 0.6 * h;
         m.x += c * m.v * h; m.y += s * m.v * h; m.z += m.vz * h;
@@ -2473,6 +2565,7 @@
         }
         track.nearest(m.x, m.y, nearM, m.z);
         if (nearM.dist > hw - 0.12 && m.z - gh < 0.85) { exploded = true; break; }            // Leitplanke
+        if (inTrain(m.x, m.y, m.z, 0.3)) { exploded = true; break; }
         if (nearM.dist > hw + 4) { exploded = true; break; }                                  // weit neben der Strecke
         if (!gap && m.z < gh + 0.06) { exploded = true; break; }                              // Boden, Rampe
         // Ob eine fremde Rakete ein Auto trifft, meldet ihr Schütze (fx «hit»), bis dahin fliegt sie hier weiter
@@ -2627,7 +2720,7 @@
     }
     if (spanMats.length) {                                         // ebenso die Brücke über dem Auto
       const c = track.crossings[0];
-      const see = ui.cam !== 'chase' && car.z < c.h - 4 && Math.hypot(car.x - c.x, car.y - c.y) < 42 ? 0.25 : 1;
+      const see = c && ui.cam !== 'chase' && car.z < c.h - 4 && Math.hypot(car.x - c.x, car.y - c.y) < 42 ? 0.25 : 1;
       for (let i = 0; i < spanMats.length; i++) spanMats[i].opacity += (see - spanMats[i].opacity) * Math.min(1, dt * 8);
     }
     if (ui.cam === 'chase') { updateChaseCamera(dt); return; }
@@ -2889,6 +2982,7 @@
     else { netClear(); raceOff(); netSend({ t: 'tr', track: i }); }
     track = DS.buildTrack(i, TRACK_WIDTH, 1.5);
     buildWorld(); buildMini();
+    train.free = performance.now(); railSide = 0;
     precompile = 2;                                  // neue Strecke: neue Materialien vorab übersetzen
     skid.clear(); smoke.clear(); sparks.clear(); splash.clear(); spray.clear(); foam.clear(); drops.clear(); mist.clear(); mudDrops.clear();
     mudClumps.clear(); mudMist.clear();
@@ -3114,10 +3208,21 @@
         g.beginPath(); g.moveTo(X(track.px[i]), Y(track.py[i])); g.lineTo(X(track.px[k]), Y(track.py[k])); g.stroke();
       }
     };
+    if (track.cut) {                               // Abkürzung und Gleis
+      const c = track.cut, hw = track.width / 2, a = [c.ax + c.ux * (hw - 1.5), c.ay + c.uy * (hw - 1.5)], b = [c.ax + c.ux * (c.len - hw + 1.5), c.ay + c.uy * (c.len - hw + 1.5)];
+      const lw = g.lineWidth, line = function (w, color) { g.lineCap = 'butt'; g.lineWidth = w; g.strokeStyle = color; g.beginPath(); g.moveTo(X(a[0]), Y(a[1])); g.lineTo(X(b[0]), Y(b[1])); g.stroke(); };
+      line(Math.max(3, 2 * c.W * s + 2 * dpr), 'rgba(255,255,255,0.85)'); line(Math.max(1.5, 2 * c.W * s), '#30353c');
+      g.lineWidth = lw;
+    }
+    if (track.rail) {
+      const lw = g.lineWidth;
+      g.lineWidth = Math.max(1.5, 1.4 * dpr); g.strokeStyle = '#e0523f'; g.setLineDash([3 * dpr, 2 * dpr]);
+      g.beginPath(); g.moveTo(0, Y(track.rail.y)); g.lineTo(W, Y(track.rail.y)); g.stroke(); g.setLineDash([]); g.lineWidth = lw;
+    }
     mark(function (i) { return Math.abs(track.bank[i]) > 0.5; }, '#7a8492');
-    const overGap = function (i) { return track.gap[i] === 1 && track.over[i] === 2; };
+    const overGap = function (i) { return track.gap[i] === 1 && (track.over[i] === 2 || !!track.rail); };
     mark(function (i) { return track.gap[i] === 1 && !overGap(i); }, '#3d9bff');
-    if (track.overs.length) {                       // Sprung über die eigene Strecke: unten die Strasse, darüber gelb gestrichelt der Flug
+    if (track.overs.length || track.rail) {         // Sprung über die eigene Strecke: unten die Strasse, darüber gelb gestrichelt der Flug
       mark(function (i) { return track.over[i] === 1; }, '#30353c');
       const w = g.lineWidth; g.lineWidth = Math.max(2, w * 0.35);
       mark(function (i) { return overGap(i) && i % 4 < 2; }, '#ffb400');
@@ -3211,6 +3316,10 @@
       m.fillStyle = p.off > 0 ? '#555a60' : 'hsl(' + Math.round(((padT * 0.35 + p.k * 0.1) % 1) * 360) + ',100%,60%)';
       m.fillRect(mini.X(p.x) - 2 * dpr, mini.Y(p.y) - 2 * dpr, 4 * dpr, 4 * dpr);
     }
+    if (train.at.on) {                              // Zug
+      const a = mini.X(train.at.x0), b = mini.X(train.at.x1), h = 5 * dpr;
+      m.fillStyle = '#ff3b28'; m.fillRect(a, mini.Y(track.rail.y) - h / 2, b - a, h);
+    }
     net.remotes.forEach(function (r) {              // andere Fahrer
       if (!r.visible) return;
       m.fillStyle = '#' + r.color.toString(16).padStart(6, '0');
@@ -3251,7 +3360,7 @@
         track.surface(WX[i], WY[i], surfW, car.z);
         WON[i] = Math.abs(surfW.lat) <= track.width / 2;
         WZ[i] = car.air || surfW.gap ? car.z : surfW.h;      // über der Lücke hängt das Rad in der Luft
-        WMUD[i] = WON[i] && track.dirt[surfW.seg] ? 1 : 0;
+        WMUD[i] = WON[i] && track.dirt[surfW.seg] && !surfW.cut ? 1 : 0;
         WFORD[i] = WON[i] && !car.air && track.ford[surfW.seg] ? Math.max(0, track.fordLevel - WZ[i]) : 0;
         WGRAV[i] = WON[i] && track.rock[surfW.seg] ? 1 : 0;
       } else {
@@ -4660,6 +4769,54 @@
     lampStep();
   }
 
+  // ------------------------------------------------------------------ Zug (nur Rundkurs)
+  /* Wunsch: «Wir bauen einen Zug ein, der durchfährt, während dem Spiel», «Abkürzung ist riskant, denn sie geht beim Bahngleis
+   * drüber! Keine Brücke.» Der Fahrplan (track.trainAt) hängt nur an der Rennuhr, darum ist der Zug bei allen am selben Ort. Wen er
+   * erwischt, der explodiert wie nach einem Treffer, auch mit Schild, und steht danach auf der normalen Strecke. */
+  const TRAIN_WARN = 5;                              // so viele Sekunden vorher blinkt und bimmelt der Übergang
+  function trainTime(now) {
+    if (race.on) return race.phase === 'race' || race.phase === 'pick' ? (now - race.t0) / 1000 : -1;
+    return (now - train.free) / 1000;
+  }
+  let railSide = 0;
+  function trainStep(now, dt) {
+    soundState.train = 0;
+    if (!train.view) { train.at.on = false; return; }
+    const t = trainTime(now), a = track.trainAt(t, train.at), c = track.cut, ry = track.rail.y;
+    train.due = track.trainDue(t);
+    const warn = train.due < TRAIN_WARN;
+    train.view.update(a, warn, t);
+    const cx = c.ax + c.ux * c.railQ, toCross = Math.hypot(car.x - cx, car.y - ry);
+    if (a.on) {
+      const dx = Math.max(a.x0 - car.x, 0, car.x - a.x1), d = Math.hypot(dx, car.y - ry), near = clamp(1 - d / 170, 0, 1);
+      soundState.train = near * near;
+      // Ein kurzer Pfiff, nur wenn man gerade selbst beim Übergang ist (Wunsch: «weniger hupen, es nervt mit der Zeit»)
+      if (train.horn !== a.k && train.due > 0 && train.due < 2.5 && toCross < 75 && car.z < 3) { train.horn = a.k; DS.Audio.horn(1 - toCross / 150); }
+      if (d < 22 && !race.watch) wallHit = Math.max(wallHit, 1.2 * (1 - d / 22));
+    } else train.horn = -1;
+    if (warn && toCross < 170) {
+      train.bell -= dt;
+      if (train.bell <= 0) { train.bell = 0.38; DS.Audio.bell(Math.pow(1 - toCross / 170, 1.5)); }
+    } else train.bell = 0;
+    // Schienen: kurzer Schlag beim Darüberfahren
+    const sd = car.y > ry ? 1 : -1;
+    if (sd !== railSide && railSide && !car.air && toCross < 14 && Math.abs(car.vy) > 3 && wreck.t <= 0) { DS.Audio.rock(0.5); susp.hv += 0.35; wallHit = Math.max(wallHit, 2); }
+    railSide = sd;
+    // Erwischt? Geprüft an den Ecken des Autos
+    if (a.on && wreck.t <= 0 && wreck.shield <= 0 && !raceOut() && car.z < track.TRAIN.h && Math.abs(car.y - ry) < 6) {
+      const cs = Math.cos(car.psi), sn = Math.sin(car.psi);
+      for (let k = 0; k < BODY.length; k++) {
+        const x = car.x + BODY[k][0] * cs - BODY[k][1] * sn, y = car.y + BODY[k][0] * sn + BODY[k][1] * cs;
+        if (!inTrain(x, y, car.z, 0.1)) continue;
+        shield.on = 0;                                // gegen einen Zug hilft kein Schild
+        netSend({ t: 'fx', k: 'hit', d: [net.id, r3(car.x), r3(car.y), r3(car.z)] });
+        myWreck('dem Zug'); flash('Vom Zug erwischt!');
+        cam.gvx = a.dir * 14; cam.gvy *= 0.3;
+        break;
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ Zusammenstoss mit anderen Autos (Online)
   /* Jedes Auto als zwei Kreise (vorn und hinten, Radius 1.05 m, zusammen rund 4.4 × 2.1 m). Jedes Spiel schiebt nur
    * das eigene Auto aus dem fremden heraus, so wie es das fremde gerade sieht, und tauscht den Schwung wie zwei gleich
@@ -4826,7 +4983,7 @@
   }
 
   // ------------------------------------------------------------------ Ton
-  const soundState = { speed: 0, drive: 0, slide: 0, vref: 60, boost: false, turbo: 0, water: 0, mud: 0, gravel: 0, dirt: 0 };
+  const soundState = { speed: 0, drive: 0, slide: 0, vref: 60, boost: false, turbo: 0, water: 0, mud: 0, gravel: 0, dirt: 0, train: 0 };
   function updateSound(fdt) {
     const arcade = ui.mode === 'arcade';
     const reversing = arcade ? car.s < -0.3 : car.u < -0.3;
@@ -4984,6 +5141,7 @@
     wreckStep(fdt);
     shieldStep(fdt);
     netStep(fdt);
+    trainStep(now, fdt);
     watchStep(fdt);                                 // nach netStep: die Kamera folgt der Lage dieses Bilds
     updateCamera(fdt);
     applyShake(fdt);                                // Explosion in der Nähe: Kamera wackelt je nach Art
@@ -5013,7 +5171,7 @@
     collide: collideWalls, substep: substep, placeCar: placeCar,
     car: car, paramsBy: paramsBy, get track() { return track; }, setTrack: setTrack, input: input, ui: ui, setMode: setMode,
     getP: function () { return P; },
-    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bump: bump, turbo: turbo, padLocked: padLocked, bigText: bigText, netConnect: netConnect, home: home, homePlay: homePlay, homeOpen: homeOpen, song: song, netStep: netStep, wreck: wreck, pads: function () { return pads; },
+    setCar: setCar, susp: susp, fire: fireMissile, salvo: salvo, useItem: useItem, boomAt: boomAt, carBoom: carBoom, myWreck: myWreck, renderMain: renderMain, post: post, boomFx: boomFx, demoBooms: demoBooms, slowmo: slowmo, touch: touch, touchEnable: touchEnable, shield: shield, homing: homing, mineItem: mineItem, mines: mines, net: net, race: race, solo: solo, pickVote: pickVote, pickOpen: pickOpen, raceAbort: raceAbort, ranking: ranking, bump: bump, turbo: turbo, padLocked: padLocked, bigText: bigText, netConnect: netConnect, home: home, train: train, trainStep: trainStep, homePlay: homePlay, homeOpen: homeOpen, song: song, netStep: netStep, wreck: wreck, pads: function () { return pads; },
     getAmmo: function () { return ammo; }, setAmmo: function (n) { ammo = n; }, missiles: missiles, missileTargets: missileTargets, autoRes: autoRes, show: SHOW, rocks: function () { return { small: smallRocks, big: boulders }; }, renderWater: renderWater, sunDir: SUN_DIR, puddles: function () { return puddles; }, puddleAt: puddleAt, simulate: simulate, three: { scene: scene, camera: camera, renderer: renderer },
     reset: resetCar, applyPreset: applyPreset, renderer: renderer, hold: false
   };

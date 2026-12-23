@@ -20,8 +20,8 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
 - three.js liegt als `vendor/three.min.js` (r159) bei. Das ist die letzte Version mit klassischem Build,
   die Warnung dazu in der Konsole ist harmlos. Nicht aktualisieren.
 - Ton ist vollständig mit Web Audio synthetisiert, es gibt keine Audiodateien.
-- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, trees, horizon, bots, room, main.
-- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen dreizehn (und beim Titelsong) erhöhen.
+- Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, trees, horizon, bots, train, room, main.
+- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen vierzehn (und beim Titelsong) erhöhen.
   Die Nummer steht im Spiel halb durchsichtig unten rechts (`#version`, Wunsch: «sonst weiss ich nie, ob ich schon das
   neuste fahre»), `main.js` liest sie aus der eigenen Skriptadresse. Darum bei jeder Änderung erhöhen, auch an `index.html`.
   `cars.js` hängt dieselbe Nummer auch an die Modelle in `models/` (liest sie aus der eigenen Skriptadresse).
@@ -90,6 +90,7 @@ Power-Up», «Die Buttons mit Text werden mit Icons dargestellt». Aus fünf Bil
 | `js/glb.js` | Kleiner eigener Lader für `.glb` aus Blender (`DS.loadGLB`) |
 | `js/cars.js` | Das Auto `DS.Cars`: lädt `models/rally.glb`, Ersatzblock, falls das nicht geht |
 | `js/trees.js` | Bäume `DS.Trees`: Laubbaum, Birke, Tanne, Busch |
+| `js/train.js` | Bahn auf dem Rundkurs `DS.Train`: Gleis, Tunnel, Bahnübergang, Lok und drei Wagen |
 | `js/horizon.js` | Horizont `DS.Horizon`: Alpen, Hügel, Stadt |
 | `blender/rally.py` | Baut das Blender-Auto per Skript, schreibt `models/rally.glb` und `blender/rally.blend` |
 | `js/main.js` | Szene, Eingabe, Kameras, Leitplanken, Flug, Federung, HUD, Online, Hauptschleife |
@@ -411,6 +412,30 @@ Auf Wunsch «der Horizont ist noch etwas leer … hügel / berge / skylines». A
   Bauen 42 ms beim Laden. Auf einem echten Handy nicht gemessen.
 - Verworfene Vorschläge: nur Hügel, nur Alpen, nur Skyline, Tafelberge, Hügel mit Windrädern.
 
+## Zug und Abkürzung (`js/track.js`, `js/train.js`, `trainStep` in `js/main.js`, v=123)
+
+Wunsch mit Skizze: «Wir bauen einen Zug ein, der durchfährt, während dem Spiel … die Strecke geht an den Stellen, wo sich der Zug kreuzt,
+drüber (Brücke) … von beiden Seiten, eine Lok und zwei Wagons», dazu «Abkürzung ist riskant, denn sie geht beim Bahngleis drüber! Keine Brücke».
+
+- Nur Rundkurs. Gleis gerade von Westen nach Osten (`rail.y` = 183), Tunnel bei x = −95 und 470. Drei Brücken, 6.2 m hoch: `RAMPS` in
+  `classic()` aus den gemessenen Kreuzungen, `track.span` markiert die Brücken (Raum 6 m neben dem Gleis frei).
+- Vierte Kreuzung oben links = Sprung über das Gleis (Wunsch: «die letzte Brücke oben links ist natürlich ein gap jump :)»): `jumps` mit `rail: true`,
+  Rampe 1.2 m, Lücke 14 m, Landung im Gefälle, davor und danach gerade (Strecke dort umgezogen). Gemessen: reicht ab rund 80 km/h, bis 160 landet
+  man auf der Strasse, nach dem Rücksetzen kommt man mit 90 an die Kante. Erste Fassung (18 m, 1.6 m hoch) warf mit Turbo auf die Wiese. Der Sumpf endet vor der ersten.
+- Abkürzung `track.cut` bei x = 300: vom Sumpf links ab, eben über das Gleis, auf die obere Gerade, 15 m breit, Enden ausgestellt.
+  `nearest` und `surface` liefern dort `cut: 1` und tun, als wäre es ein Stück Strecke (`dist` verschoben, `idx` gleichmässig von A nach B).
+  Darum stimmen Leitplanken, Runden, Platz und Neustart ohne Sonderfälle. Wer `track.dirt[seg]` und ähnliches liest, muss `cut` beachten.
+- Fahrplan `TRAIN.at`: hängt nur an der Rennzeit, keine Meldung nötig, alle sehen den Zug am selben Ort. Elf Fahrten in 180 s (Wunsch «etwas öfter», vorher acht), abwechselnd
+  von Westen und Osten, 42 m/s, Lok und drei Wagen (`TRAIN.len`, dritter Wagen war Wunsch). Eine Fahrt dauert 15.8 s, Abfahrten mindestens 16 s auseinander. `trainDue(t)` = Sekunden, bis er den Übergang belegt. 5 s vorher blinkt und bimmelt es. Hupe: ein kurzer Pfiff, nur wenn man
+  selbst unter 75 m vom Übergang ist (Wunsch: «weniger hupen, es nervt mit der Zeit»).
+- Wen er erwischt (auch mit Schild), der explodiert und steht danach auf der Brücke der normalen Strecke. Gemeldet als `fx` «hit» mit
+  der eigenen Nummer. Raketen explodieren am Zug.
+- Gegner (`cutPlan` in `bots.js`): kürzen in rund 36 % der Runden ab (`CUT_CHANCE` 0.7, Wunsch «öfter», vorher 0.3 und 15 %) und lassen es, wenn der Zug kommt (12 % wagen es trotzdem).
+  Nachgezählt in zehn echten Rennen über den Dienst (je 76 s): 35 Fahrten über das Gleis (vorher 14), davon 6 in der ersten Runde, weil dann der
+  Zug (ab 18 s) am Übergang ist.
+- Tempo, Fahrplan, Blinklicht ohne Schranken, Schild hilft nicht, Verhalten der Gegner: Wahl von Claude.
+- Gemessen: Abschnitt mit Autopilot 4.9 s statt 10.4 s. 160 Zufallsfahrten auf der Abkürzung: Leitplanke hält (3 cm). Ton nicht gehört.
+
 ## Raketenwerfer (`js/main.js`, `js/audio.js`)
 
 Auf Wunsch: «bei "Space-Taste" kommt eine epische Cruise-Missile aus dem Auto "vorne", es dient später dazu, andere
@@ -725,6 +750,9 @@ ein paar Meter dick». Nur bei Sprüngen mit `fog: true` in der Streckenbeschrei
 - `updateFog()` je Bild: Wolken drehen und wabern langsam, das Auto schiebt sie beim Durchfahren zur Seite (sie werden
   dabei dünner) und sie ziehen danach zurück. Steckt die Kamera im Nebel (`fogInside`), wird das Bild weiss (`fogVeil`,
   Fläche vor der Kamera mit eigenem Shader und wandernden Schwaden, Ebene 1). Danach klingt der Schleier in rund 0.5 s aus.
+- Nebelfetzen (v=124, Wunsch: «wenn ich durch den Nebel springe, dann sollten Nebelfetzen mit dem Auto mitfliegen»): `wispSource`, `updateWisps`.
+  Hängen an Dach, Flanken und Heck, folgen dem Auto, bleiben zurück und lösen sich auf (0.7–1.7 s, neue bis 1.1 s nach dem Nebel). Auch bei
+  anderen Autos. Nahe der Kamera blass, damit man die Landung sieht.
 - Gemessen mit 140 km/h Anlauf: rund 10 Bilder ganz weiss (0.97), dann auslaufend.
 
 ## Lichtshow an Start und Ziel (`js/main.js`, ausgebaut)
@@ -933,6 +961,9 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
+- Zug und Abkürzung (v=121): vom Benutzer lokal gefahren («wahnsinn!!»). Sprung über das Gleis, dichterer Fahrplan, leisere Hupe, dritter Wagen (v=123), Nebelfetzen (v=124):
+  auf dem Server geprüft, eine Rückmeldung von ihm fehlt noch.
+- Hänger von rund 40 ms, wenn das Auto-Material «Rot» im Rennen zum ersten Mal neu übersetzt wird (schon in v=120, Auslöser nicht gesucht).
 - Home, Titelsong, Offline-Modus (v=117): auf dem Server geprüft, Rückmeldung vom Benutzer fehlt noch. Den Song darf er veröffentlichen
   (von ihm bestätigt, 23.12.2026).
 - Ruckeln der Gegner ab dem zweiten Rennen (v=114): gemessen behoben, vom Benutzer noch nicht bestätigt.
@@ -940,7 +971,7 @@ muss die Versionsnummer erhöhen und migrieren.
 - Turbo und Sperre für Platz 1 (v=112): vom Benutzer noch nicht gefahren.
 - Computer-Gegner (v=110): auf dem Server geprüft, zur Schwierigkeit fehlt eine Rückmeldung. Rempler (v=111): vom Benutzer gutgeheissen («Passt so»).
 - Sprungkurs-Ausbau (v=106): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
-- Stand v=120 ist auf dem Server (23.12.2026), mit Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+- Stand v=125 ist auf dem Server (23.12.2026), mit Zug, Abkürzung, Sprung über das Gleis, Nebelfetzen, Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
   (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
