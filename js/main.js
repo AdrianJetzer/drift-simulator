@@ -4826,15 +4826,16 @@
   }
 
   // ------------------------------------------------------------------ Ton
-  const soundState = { speed: 0, drive: 0, slide: 0, vref: 60, boost: false, water: 0, mud: 0, gravel: 0, dirt: 0 };
+  const soundState = { speed: 0, drive: 0, slide: 0, vref: 60, boost: false, turbo: 0, water: 0, mud: 0, gravel: 0, dirt: 0 };
   function updateSound(fdt) {
     const arcade = ui.mode === 'arcade';
     const reversing = arcade ? car.s < -0.3 : car.u < -0.3;
     soundState.speed = car.speed;
     soundState.drive = reversing ? input.brake : input.throttle;
     soundState.slide = Math.max(car.slideR, car.slideF) * clamp(car.speed / 8, 0, 1);
-    soundState.vref = (arcade ? P.vmax * (1 + P.boost) : 62) * (1 + TURBO.speed * turbo.mix);
+    soundState.vref = arcade ? P.vmax * (1 + P.boost) : 62;   // ohne Turbo: Die Gänge bleiben gleich lang, darum dreht der Motor dann höher
     soundState.boost = arcade && car.boostT > 0 || turbo.on > 0;
+    soundState.turbo = turbo.mix;
     DS.Audio.update(fdt, soundState);
     updateSoundButton();
   }

@@ -16,7 +16,7 @@
   function makeEngineDSP(sr) {
     var BANK = [0, 1, 1, 0, 1, 0, 0, 1];                            // Zündfolge 1-8-4-3-6-5-7-2: Bank links/rechts
     var TRIM = [1.0, 0.9, 1.06, 0.88, 1.02, 0.94, 1.1, 0.92];       // kein Zylinder ist gleich laut
-    var LIMIT = 7150;
+    var LIMIT = 8800;                                               // über allem, was driveStep verlangt (Turbo bis 8500)
     var phase = 0, cyl = 0, rpmS = 900, loadS = 0, cut = false, cutT = 0;
     var env = [0, 0], soft = [0, 0], burst = [0, 0];
     // Krümmer (kurz, Mitten) und Auspuffrohr (lang, Bass) je Bank, leicht verschieden lang
@@ -461,10 +461,11 @@
   // ------------------------------------------------------------------ Drehzahl aus dem Fahrzustand
   const GEARS = [0.2, 0.33, 0.47, 0.63, 0.81, 1.0];       // Höchsttempo je Gang als Anteil des Referenztempos
   const RED = 7000, IDLE = 850;
+  const TURBO_REV = 0.12, TURBO_MAX = 1600;               // Turbo: dreht sofort 12 % höher und bis 1600/min über die übliche Grenze (Wunsch des Benutzers)
   function createDrive() {
     return { gear: 0, rpm: IDLE, shiftT: 0, up: false, load: 0, tyre: 0 };
   }
-  /* s: { speed m/s, drive 0..1, slide 0..1, vref m/s, boost bool } -> { rpm, load, pop, tyre, speed } */
+  /* s: { speed m/s, drive 0..1, slide 0..1, vref m/s, boost bool, turbo 0..1 } -> { rpm, load, pop, tyre, speed } */
   function driveStep(d, s, dt) {
     const vref = Math.max(20, s.vref);
     const wheel = function (g) { return RED * s.speed / (GEARS[g] * vref); };
@@ -476,7 +477,8 @@
     let target = wheel(d.gear);
     target = Math.max(target, IDLE + thr * 2700 * clamp(1 - s.speed / 10, 0, 1));    // Anfahren: Kupplung schleift
     target += s.slide * thr * 450;                                                   // im Drift dreht der Motor nur leicht höher
-    target = clamp(target, IDLE, 6900);                                              // bleibt unter dem Begrenzer: kein Stottern
+    const tb = clamp(s.turbo || 0, 0, 1);
+    target = clamp(target * (1 + TURBO_REV * tb), IDLE, 6900 + TURBO_MAX * tb);      // bleibt unter dem Begrenzer: kein Stottern
     d.rpm += (target - d.rpm) * Math.min(1, (target > d.rpm ? 11 : 8) * dt);
     // Gangwechsel: beim Hochschalten kurz Zündung weg, beim Runterschalten Zwischengas
     const want = shifting ? (d.up ? 0 : 0.55) : thr;

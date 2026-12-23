@@ -846,7 +846,8 @@ Seit v=97: stumme Klangteile werden abgehängt (`gate`, Last in WebKit rund 13 �
 `latencyHint: 'playback'` (`PHONE`, wirkt in WebKit auf dem Mac messbar nicht), «Ton aus/an» baut den Ton neu auf (`teardown`).
 
 Der Benutzer wollte ausdrücklich: viel Bass, und im Drift normalen Motorklang ohne Stottern. Darum bleibt die Drehzahl
-unter dem Begrenzer (höchstens 6900/min, Begrenzer bei 7150/min).
+unter dem Begrenzer (höchstens 6900/min, im Turbo sofort 12 % mehr und bis 8500/min, Begrenzer bei 8800/min).
+Turbo höher drehen (v=119) war Wunsch, vorher sank die Drehzahl beim Zünden, weil die Gänge mit dem Höchsttempo länger wurden.
 
 ## Prüfen
 
@@ -938,7 +939,7 @@ muss die Versionsnummer erhöhen und migrieren.
 - Turbo und Sperre für Platz 1 (v=112): vom Benutzer noch nicht gefahren.
 - Computer-Gegner (v=110): auf dem Server geprüft, zur Schwierigkeit fehlt eine Rückmeldung. Rempler (v=111): vom Benutzer gutgeheissen («Passt so»).
 - Sprungkurs-Ausbau (v=106): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
-- Stand v=118 ist auf dem Server (23.12.2026), mit Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+- Stand v=119 ist auf dem Server (23.12.2026), mit Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
   (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
