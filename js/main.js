@@ -4846,8 +4846,8 @@
    * Spiel nichts und ist mit niemandem verbunden. Browser erlauben Musik erst nach einem Klick oder Tastendruck: Lehnt der
    * Browser sie ab, steht zuerst «Klick oder Taste» da (home.stage 'press'), damit man den Song überhaupt hört. */
   const home = { open: true, stage: 'wait', focus: 0, left: 0, prev: [] };
-  const HOME_MODES = ['offline', 'online'], SONG_VOL = 0.75, SONG_FADE = 0.9;
-  const song = $('song'), songVol = function () { return clamp(ui.volume / 100, 0, 1) * SONG_VOL; };
+  const HOME_MODES = ['offline', 'online'], SONG_VOL = 0.95, SONG_FADE = 0.9;       // SONG_VOL gilt beim Standard von 70 %, so laut wie der Motor (gemessen)
+  const song = $('song'), songVol = function () { return clamp(Math.pow(ui.volume / 70, 2) * SONG_VOL, 0, 1); };
   function homeStage(s) {
     home.stage = s; $('home').dataset.stage = s;
     $('homePress').textContent = touch.on ? 'Tippen zum Starten' : 'Klicken oder Taste drücken';

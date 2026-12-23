@@ -21,7 +21,7 @@ Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. St
   die Warnung dazu in der Konsole ist harmlos. Nicht aktualisieren.
 - Ton ist vollständig mit Web Audio synthetisiert, es gibt keine Audiodateien.
 - Reihenfolge der Skripte in `index.html`: three, params, physics, arcade, track, audio, billboards, glb, cars, trees, horizon, bots, room, main.
-- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen dreizehn erhöhen.
+- Die eigenen Skripte sind mit `?v=N` eingebunden. Nach Änderungen an `js/` die Nummer bei allen dreizehn (und beim Titelsong) erhöhen.
   Die Nummer steht im Spiel halb durchsichtig unten rechts (`#version`, Wunsch: «sonst weiss ich nie, ob ich schon das
   neuste fahre»), `main.js` liest sie aus der eigenen Skriptadresse. Darum bei jeder Änderung erhöhen, auch an `index.html`.
   `cars.js` hängt dieselbe Nummer auch an die Modelle in `models/` (liest sie aus der eigenen Skriptadresse).
@@ -112,7 +112,8 @@ Offline-Mode: er spielt gegen die 6 Gegner … Online-Mode: falls niemand da ist
 - Song: Browser erlauben ihn erst nach einem Klick. Lehnt der Browser ab, steht zuerst «Klicken oder Taste drücken» (`home.stage`
   `press`), danach kommen die Knöpfe (`menu`). Beim Start blendet er in 0.9 s aus. Motor und Reifen sind im Home still (`DS.Audio.setQuiet`).
   Der Ton ist bei jedem Laden an, auch wenn er zuletzt ausgeschaltet war (Wunsch, v=117). Der erste Klick auf den Lautsprecher startet den Song.
-  Quelle: Suno, vom Benutzer geliefert, in AAC umgewandelt, ohne Metadaten.
+  Quelle: Suno, vom Benutzer geliefert, in AAC umgewandelt, ohne Metadaten, um 5.3 dB angehoben mit Begrenzer (v=120). Vorher war er
+  11 dB leiser als der Motor (−20.7 gegen −9.2 LUFS beim Regler auf 70 %).
 - Offline: `DS.Room.offline({ fill: 7 })` sieht aus wie ein WebSocket, dahinter läuft derselbe Raum wie im Online-Dienst (`room.js`).
   Sieben Autos, also sechs Gegner. Online bleiben es sechs Autos, allein also fünf Gegner.
   `room.js` und `bots.js` dürfen darum nichts nur für Node oder nur für den Browser benutzen.
@@ -939,7 +940,7 @@ muss die Versionsnummer erhöhen und migrieren.
 - Turbo und Sperre für Platz 1 (v=112): vom Benutzer noch nicht gefahren.
 - Computer-Gegner (v=110): auf dem Server geprüft, zur Schwierigkeit fehlt eine Rückmeldung. Rempler (v=111): vom Benutzer gutgeheissen («Passt so»).
 - Sprungkurs-Ausbau (v=106): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
-- Stand v=119 ist auf dem Server (23.12.2026), mit Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+- Stand v=120 ist auf dem Server (23.12.2026), mit Home, Titelsong, Offline-Modus, Turbo, Sperre für Platz 1, behobenem Ruckeln, Computer-Gegnern, Remplern, Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
   (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
