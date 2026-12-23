@@ -16,7 +16,7 @@
     font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
   }
   #app { display: flex; height: 100%; }
-  #stage { position: relative; flex: 1; min-width: 0; background: #47763a; }
+  #stage { position: relative; flex: 1; min-width: 0; background: #47763a; container-type: inline-size; }
   #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
   .card {
@@ -25,7 +25,31 @@
   }
   .num { font-variant-numeric: tabular-nums; }
 
-  #hudSpeedCard { left: 14px; top: 14px; min-width: 190px; }
+  /* Rennleiste oben links im Stil einer Rennübertragung: Position, Runde, Restzeit, Power-Up */
+  svg.ic { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #strip {
+    position: absolute; left: calc(20px + env(safe-area-inset-left)); top: 16px; z-index: 2; display: flex; height: 84px; gap: 4px; pointer-events: none;
+    filter: drop-shadow(0 5px 12px rgba(0,0,0,0.45)); transform-origin: top left; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  #strip.off, #strip > .off { display: none; }
+  #strip > div { transform: skewX(-12deg); display: flex; align-items: center; padding: 0 26px; background: rgba(20, 23, 27, 0.93); }
+  #strip > div > * { transform: skewX(12deg); }
+  #strip > div:first-child { border-radius: 8px 0 0 8px; } #strip > div:last-child { border-radius: 0 8px 8px 0; }
+  #strip #sPos { background: var(--accent); color: #1a1300; }
+  #sPos b { font-size: 72px; font-weight: 900; letter-spacing: -3px; line-height: 1; } #sPos span { font-size: 30px; font-weight: 800; opacity: 0.75; margin-left: 5px; }
+  #sPos.solo b { font-size: 40px; letter-spacing: 0; }
+  .sCell { text-align: left; } .sCell span { display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.12em; color: #aab3c0; }
+  .sCell b { display: block; font-size: 36px; line-height: 1.05; font-weight: 800; }
+  #sTime.last b { color: #ff6a5c; }
+  #strip #sItem { background: rgba(45, 54, 67, 0.93); gap: 12px; min-width: 150px; justify-content: center; }
+  #sItem i { width: 46px; height: 46px; color: var(--accent); } #sItem b { font-size: 36px; font-weight: 900; } #sItem b:empty { display: none; }
+  #sItem.none i { color: rgba(255,255,255,0.28); } #sItem.shield i, #sItem.shield b { color: #5cc8ff; }
+  #sItem.got > * { animation: itemPop 0.6s ease-out; }
+  @keyframes itemPop { 0% { transform: skewX(12deg) scale(1.9); } 100% { transform: skewX(12deg) scale(1); } }
+
+  /* Tempo, Quer-g, Gas, Bremse, Controller: nur unter /admin (Wunsch des Benutzers) */
+  body:not(.admin) #hudSpeedCard, body:not(.admin) #teleCard { display: none; }
+  #hudSpeedCard { left: 14px; top: 114px; min-width: 190px; }
   #hudSpeed { font-size: 44px; font-weight: 700; line-height: 1; }
   #hudSpeed small { font-size: 15px; font-weight: 500; color: var(--muted); margin-left: 4px; }
   .kv { display: flex; justify-content: space-between; gap: 18px; margin-top: 6px; color: var(--muted); }
@@ -40,7 +64,7 @@
   @keyframes ammoPop { 0% { transform: scale(1.9); color: #fff; } 100% { transform: scale(1); } }
   #hudAmmo { display: inline-block; transform-origin: right center; }
   #hudMsg {
-    position: absolute; left: 50%; top: 64px; transform: translateX(-50%); padding: 8px 18px; border-radius: 8px;
+    position: absolute; left: 50%; top: 116px; transform: translateX(-50%); padding: 8px 18px; border-radius: 8px;
     background: rgba(15, 18, 22, 0.8); color: var(--accent); font-weight: 700; font-size: 18px; white-space: nowrap;
     opacity: 0; transition: opacity 0.25s; pointer-events: none;
   }
@@ -49,7 +73,7 @@
   .lapline { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.12); }
   #hudBest { color: var(--muted); font-size: 12px; margin-top: 2px; }
 
-  #miniCard { right: 14px; top: 58px; padding: 6px; }
+  #miniCard { right: 14px; top: 74px; padding: 6px; }
   #minimap { display: block; width: 210px; height: 140px; }
 
   #teleCard { left: 14px; bottom: 14px; }
@@ -70,14 +94,23 @@
   #padStatus { color: var(--text); font-weight: 600; font-size: 12px; margin-top: 8px; }
   #padStatus.off { color: var(--warn); }
 
-  #stageButtons { position: absolute; right: 14px; top: 14px; display: flex; gap: 8px; }
+  #stageButtons { position: absolute; right: calc(18px + env(safe-area-inset-right)); top: 16px; z-index: 2; display: flex; gap: 5px; }
   button, select {
     font: inherit; color: var(--text); background: #262c34; border: 1px solid var(--line);
     border-radius: 8px; padding: 7px 11px; cursor: pointer;
   }
   button:hover, select:hover { background: #303741; }
-  #stageButtons button { background: rgba(15, 18, 22, 0.72); backdrop-filter: blur(4px); }
-  #stageButtons button.attn { color: var(--warn); border-color: var(--warn); }
+  #stageButtons button {                             /* nur Symbole, der Text steht im Hinweis (title) */
+    position: relative; width: 46px; height: 46px; padding: 11px; border: 0; border-radius: 5px; transform: skewX(-12deg); background: rgba(20, 23, 27, 0.93); color: #fff;
+  }
+  #stageButtons button:hover { background: #303741; }
+  #stageButtons svg { transform: skewX(12deg); }
+  #stageButtons button.attn { color: var(--warn); }
+  #abortCount {
+    position: absolute; right: -4px; top: -8px; height: 20px; padding: 0 6px; border-radius: 10px; background: #ff4d3d; color: #fff;
+    font-size: 12px; font-weight: 800; line-height: 20px; transform: skewX(12deg);
+  }
+  #abortCount:empty { display: none; }
 
   #panel {
     width: 350px; flex: none; background: var(--panel); border-left: 1px solid var(--line);
@@ -160,8 +193,9 @@
     color: var(--accent); text-shadow: 0 4px 24px rgba(0,0,0,0.7); white-space: nowrap;
   }
   #raceBig.word { font-size: min(14vh, 11vw); }      /* «Letzte Runde» muss auf eine Zeile passen */
-  body:not(.touch) #raceBar { left: auto; right: 54px; transform: none; }   /* neben der Anzeige unten links, vor der Version */
-  #raceList { left: 14px; top: 345px; min-width: 190px; font-size: 13px; }
+  body.admin:not(.touch) #raceBar { left: auto; right: 54px; transform: none; }   /* unter /admin neben der Anzeige unten links, vor der Version */
+  #raceList { left: 14px; top: 118px; min-width: 190px; font-size: 13px; }
+  body.admin #raceList { top: 445px; }
   #raceBoard { max-width: 420px; max-height: 26vh; overflow-y: auto; pointer-events: auto; margin: 8px auto 4px; text-align: left; font-size: 16px; }
   .raceHead { font-weight: 800; color: var(--accent); margin-bottom: 6px; }
   .raceRow { display: flex; gap: 10px; align-items: center; padding: 2px 0; font-variant-numeric: tabular-nums; }
@@ -177,7 +211,8 @@
   body.touch #pickTracks canvas { max-height: 27vh; object-fit: contain; }
   body.touch #pickTracks b { font-size: 14px; margin-top: 0; } body.touch #pickTracks span { font-size: 11px; }
   body.touch #pickFoot { font-size: 12px; margin-top: 6px; }
-  @media (max-height: 760px) { #raceList { display: none !important; } }
+  @media (max-height: 480px) { #raceList { display: none !important; } }
+  @media (max-height: 900px) { body.admin #raceList { display: none !important; } }
   @media (orientation: portrait) { body.touch #raceBar { bottom: 250px; } }
 
   #version {
@@ -188,9 +223,7 @@
   body.touch #stage { touch-action: none; }
   body.touch #touchUI { display: block; }
   body.touch #teleCard { display: none; }
-  body.touch #hudSpeedCard { transform: scale(0.78); transform-origin: top left; left: calc(10px + env(safe-area-inset-left)); top: 10px; }
-  body.touch #stageButtons { gap: 5px; right: calc(10px + env(safe-area-inset-right)); top: 10px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
-  body.touch #stageButtons button { font-size: 11px; padding: 6px 8px; }
+  body.touch #hudSpeedCard { transform: scale(0.78); transform-origin: top left; left: calc(10px + env(safe-area-inset-left)); top: 66px; }
   #touchUI { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
   #tStick {
     position: absolute; left: calc(18px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom));
@@ -215,13 +248,19 @@
   #tGas { right: calc(18px + env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); width: 100px; height: 100px; font-size: 16px; }
   #tBrake, #tDrift { display: none; }            /* Wunsch des Benutzers: auf dem Handy vorerst nur Lenken, Gas und Power-Up */
   #tItem { right: calc(30px + env(safe-area-inset-right)); bottom: calc(132px + env(safe-area-inset-bottom)); font-size: 11px; }
-  #tItem.has { border-color: var(--accent); color: var(--accent); }
+  #tItem svg { width: 38px; height: 38px; margin: 0 auto; opacity: 0.45; }
+  #tItem.has { border-color: var(--accent); color: var(--accent); } #tItem.has svg { opacity: 1; }
   @media (orientation: portrait) {
     body.touch #rotateHint {
       display: block; position: absolute; left: 50%; top: 46%; transform: translateX(-50%); z-index: 4; pointer-events: none;
       padding: 8px 14px; border-radius: 8px; background: rgba(15, 18, 22, 0.8); color: #fff; font-weight: 600; white-space: nowrap;
     }
   }
+
+  /* Handy oder schmales Fenster: Leiste verkleinert, ganz schmal rutschen die Knöpfe darunter */
+  @media (max-height: 500px) { #strip { transform: scale(0.56); top: 10px; left: calc(14px + env(safe-area-inset-left)); } #stageButtons { top: 10px; } #hudMsg { top: 66px; } }
+  @container (max-width: 900px) { #strip { transform: scale(0.56); left: 14px; } #hudMsg { top: 72px; } #raceList { top: 76px; } }
+  @container (max-width: 600px) { #stageButtons { top: 74px; } #hudMsg { top: 132px; font-size: 15px; } }
 
   @media (max-width: 900px) {
     #panel { position: absolute; right: 0; top: 0; z-index: 5; width: min(350px, 92vw); box-shadow: -10px 0 30px rgba(0,0,0,0.4); }
@@ -233,6 +272,13 @@
 <div id="app">
   <main id="stage">
     <canvas id="view"></canvas>
+
+    <div id="strip" class="off">
+      <div id="sPos"><b></b><span></span></div>
+      <div id="sLap"><div class="sCell"><span>RUNDE</span><b></b></div></div>
+      <div id="sTime"><div class="sCell"><span></span><b></b></div></div>
+      <div id="sItem"><i></i><b></b></div>
+    </div>
 
     <div class="card" id="hudSpeedCard">
       <div id="hudSpeed" class="num">0<small>km/h</small></div>
@@ -249,7 +295,7 @@
 
     <div id="touchUI">
       <div id="tStick"><div id="tKnob"></div></div>
-      <button id="tItem" class="tb">Power-Up</button>
+      <button id="tItem" class="tb" aria-label="Power-Up"></button>
       <button id="tDrift" class="tb">Drift</button>
       <button id="tBrake" class="tb">Bremse</button>
       <button id="tGas" class="tb">Gas</button>
@@ -276,11 +322,11 @@
     </div>
 
     <div id="stageButtons">
-      <button id="btnAbort" title="Haben alle im Rennen das gedrückt, kommt die Streckenwahl. Nochmals drücken nimmt es zurück.">Rennen abbrechen</button>
-      <button id="btnCam" title="Kamera wechseln (C): von oben, von hinten">Kamera: von oben</button>
-      <button id="btnSound" title="Ton ein-/ausschalten (M)">Ton: an</button>
-      <button id="btnFull" title="Vollbild ein/aus (F)">Vollbild</button>
-      <button id="btnPanel" title="Einstellungen ein-/ausblenden (H)">Einstellungen</button>
+      <button id="btnAbort" title="Haben alle im Rennen das gedrückt, kommt die Streckenwahl. Nochmals drücken nimmt es zurück." aria-label="Rennen abbrechen" data-icon="abort"><span id="abortCount"></span></button>
+      <button id="btnCam" title="Kamera wechseln (C): von oben, von hinten" aria-label="Kamera wechseln" data-icon="cam"></button>
+      <button id="btnSound" title="Ton ein-/ausschalten (M)" aria-label="Ton"></button>
+      <button id="btnFull" title="Vollbild ein/aus (F)" aria-label="Vollbild"></button>
+      <button id="btnPanel" title="Einstellungen ein-/ausblenden (H)" aria-label="Einstellungen" data-icon="gear"></button>
     </div>
 
     <div class="card" id="miniCard"><canvas id="minimap"></canvas></div>
@@ -364,16 +410,16 @@
 </div>
 
 <script src="vendor/three.min.js"></script>
-<script src="js/params.js?v=104"></script>
-<script src="js/physics.js?v=104"></script>
-<script src="js/arcade.js?v=104"></script>
-<script src="js/track.js?v=104"></script>
-<script src="js/audio.js?v=104"></script>
-<script src="js/billboards.js?v=104"></script>
-<script src="js/glb.js?v=104"></script>
-<script src="js/cars.js?v=104"></script>
-<script src="js/trees.js?v=104"></script>
-<script src="js/horizon.js?v=104"></script>
-<script src="js/main.js?v=104"></script>
+<script src="js/params.js?v=109"></script>
+<script src="js/physics.js?v=109"></script>
+<script src="js/arcade.js?v=109"></script>
+<script src="js/track.js?v=109"></script>
+<script src="js/audio.js?v=109"></script>
+<script src="js/billboards.js?v=109"></script>
+<script src="js/glb.js?v=109"></script>
+<script src="js/cars.js?v=109"></script>
+<script src="js/trees.js?v=109"></script>
+<script src="js/horizon.js?v=109"></script>
+<script src="js/main.js?v=109"></script>
 </body>
 </html>

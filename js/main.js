@@ -12,6 +12,30 @@
   const DT = 1 / 300;              // fester Physik-Zeitschritt
   const TRACK_WIDTH = 21.6;
 
+  // Symbole für Knöpfe und Power-Ups, 24 × 24, nur Linien in der Schriftfarbe (svg.ic in index.html)
+  const ICON = {
+    abort: '<path d="M5 22V3M5 4h13l-3 4.5 3 4.5H5M14.5 16.5l6 6M20.5 16.5l-6 6"/>',
+    cam: '<rect x="2.5" y="7" width="13" height="11" rx="2.5"/><path d="m15.5 11 6-3.5v10l-6-3.5"/>',
+    sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/>',
+    mute: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>',
+    full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+    small: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
+    gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    rocket: '<path d="M12 2.500c3 2.300 4.300 5.400 4.300 8.600V16H7.700v-4.900c0-3.200 1.300-6.300 4.300-8.600z"/><circle cx="12" cy="9.500" r="1.600"/><path d="M7.700 11.500 4.500 15v3l3.200-1.500M16.300 11.500l3.200 3.500v3l-3.200-1.500M10 19v2M14 19v2M12 19v3"/>',
+    homing: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.200" fill="currentColor"/>',
+    shield: '<path d="M12 2.500 20 5.500v6c0 5-3.400 8.500-8 10-4.600-1.500-8-5-8-10v-6zM8.500 12l2.500 2.500 4.500-5"/>',
+    mine: '<circle cx="12" cy="13" r="6"/><circle cx="12" cy="13" r="1.800" fill="currentColor"/><path d="M12 7V3M6.500 9 4 6.500M17.500 9 20 6.500M6 14H2.500M18 14h3.500M8 17.800 6 20.500M16 17.800l2 2.700"/>',
+    none: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.7.400-1.100.8-1.100 1.600M12 16.300v.1"/>'
+  };
+  function setIcon(el, name) {                       // ersetzt nur das Symbol, anderes im Element (Zähler) bleibt
+    if (el.dataset.shown === name) return;
+    el.dataset.shown = name;
+    const old = el.querySelector('svg');
+    if (old) old.remove();
+    el.insertAdjacentHTML('afterbegin', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>');
+  }
+  document.querySelectorAll('[data-icon]').forEach(function (el) { setIcon(el, el.dataset.icon); });
+
   function rng(seed) {             // kleiner deterministischer Zufallsgenerator
     let a = seed >>> 0;
     return function () {
@@ -194,15 +218,26 @@
   }
 
   // --- Boden
-  (function () {
+  let pits = [];                   // Mulden unter der Wiese: { i0, n } Abschnitte, deren Fahrbahn tiefer als 0 liegt
+  const PIT_LEAN = 0.25;           // so weit lehnt sich die Mauer der Mulde nach aussen (m je m Tiefe)
+  const setGround = (function () {
     const tex = noiseTexture('#4f8040', 0.16, 512, 160, 11);
     tex.repeat.set(100, 100);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshLambertMaterial({ map: tex }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(200, 0, -125);
+    const ground = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map: tex }));
     ground.receiveShadow = true;
     scene.add(ground);
+    /* Wiese mit Löchern (Umrisse in Koordinaten der Physik), dort liegt die Fahrbahn tiefer */
+    return function (holes) {
+      const V = function (x, y) { return new THREE.Vector2(x, y); };
+      const shape = new THREE.Shape([V(-1800, -1875), V(2200, -1875), V(2200, 2125), V(-1800, 2125)]);
+      holes.forEach(function (h) { shape.holes.push(new THREE.Path(h.map(function (q) { return V(q[0], q[1]); }))); });
+      const geo = new THREE.ShapeGeometry(shape), p = geo.attributes.position, uv = geo.attributes.uv;
+      for (let k = 0; k < p.count; k++) uv.setXY(k, (p.getX(k) + 1800) / 4000, (p.getY(k) + 1875) / 4000);
+      ground.geometry.dispose();
+      ground.geometry = geo.rotateX(-Math.PI / 2);
+    };
   })();
+  setGround([]);
 
   // Alles, was zur gewählten Strecke gehört, hängt an dieser Gruppe und wird beim Streckenwechsel neu gebaut
   const world = new THREE.Group();
@@ -292,6 +327,26 @@
   clearWorld();
   loopMats.length = 0; spanMats.length = 0;
 
+  // --- Mulden: Wo die Fahrbahn unter der Wiese liegt, bekommt die Wiese ein Loch
+  pits = [];
+  if (track.hasHeight && !track.area) {
+    const N = track.N, low = function (i) { i = (i + N) % N; return !track.gap[i] && Math.min(track.hAt(i, 0, 0), track.hAt(i, 1, 0)) < 0; };
+    for (let i = 0; i < N; i++) {
+      if (!low(i) || low(i - 1)) continue;
+      let n = 1; while (n < N && low(i + n)) n++;
+      pits.push({ i0: i, n: n });
+    }
+  }
+  setGround(pits.map(function (q) {
+    const N = track.N, L = [], R = [];
+    for (let k = 0; k <= q.n; k++) {
+      const i = (q.i0 + k) % N, o = track.width / 2 + 0.35 + PIT_LEAN * Math.max(0, -track.hAt(i, 0, 0));
+      R.push([track.px[i] + track.ty[i] * o, track.py[i] - track.tx[i] * o]);
+      L.push([track.px[i] - track.ty[i] * o, track.py[i] + track.tx[i] * o]);
+    }
+    return R.concat(L.reverse());
+  }));
+
   // --- Strecke
   if (track.area) buildArea();
   else (function () {
@@ -325,6 +380,7 @@
       const pos = [];
       const P3 = function (k, off) { k %= N; return [track.px[k] - track.ty[k] * off, 0.03, -(track.py[k] + track.tx[k] * off)]; };
       track.jumps.forEach(function (j) {
+        if (j.over) return;                          // dort führt die eigene Strasse durch
         for (let i = j.lip; i !== j.gapEnd; i = (i + 1) % N) {
           const L0 = P3(i, hw), R0 = P3(i, -hw), L1 = P3(i + 1, hw), R1 = P3(i + 1, -hw);
           [R0, R1, L1, R0, L1, L0].forEach(function (p) { pos.push(p[0], p[1], p[2]); });
@@ -372,6 +428,7 @@
       const o0 = side * hw, o1 = side * (hw + T);
       for (let i = 0; i < N; i++) {
         if (track.loopAt[i] || track.span[i]) continue;   // Looping und Brücke haben eigene Leitplanken
+        if (track.gap[i] && track.over[i]) continue;      // Sprung über die eigene Strecke: unten keine Planken quer über die Strasse
         // Aussenseite enger Kurven rot-weiss, sonst hell-grau im Wechsel (Bewegungsreferenz)
         const warn = -side * track.curv[i] > 1 / 45;
         const cl = warn ? ((i >> 1) % 2 ? LIGHT : RED) : ((i >> 2) % 2 ? LIGHT : GREY);
@@ -381,6 +438,16 @@
         // Stützmauer unter erhöhter Fahrbahn (Rampen, Steilwand)
         const g0 = pt(i, 0, o1, 0), g1 = pt(i, 1, o1, 0);
         if (g0[1] > 0.03 || g1[1] > 0.03) quad(floor(g0), floor(g1), g1, g0, (i >> 2) % 2 ? CONC : CONC2, 1);
+        // Mulde: Mauer von der Fahrbahn hinauf zur Wiese, oben mit einem hellen Rand
+        if (g0[1] < 0 || g1[1] < 0) {
+          const top = function (end, more, up) {
+            const k = (i + end) % N, o = side * (hw + T + PIT_LEAN * Math.max(0, -track.hAt(i, end, 0)) + more);
+            return [track.px[k] - track.ty[k] * o, up, -(track.py[k] + track.tx[k] * o)];
+          };
+          quad(g0, g1, top(1, 0, 0.12), top(0, 0, 0.12), (i >> 2) % 2 ? CONC : CONC2, 1);
+          quad(top(0, 0, 0.12), top(1, 0, 0.12), top(1, 0.7, 0.12), top(0, 0.7, 0.12), LIGHT, 1);
+          quad(top(0, 0.7, 0.12), top(1, 0.7, 0.12), top(1, 0.7, 0), top(0, 0.7, 0), LIGHT, SIDE);
+        }
       }
     });
     // Stirnseiten der Rampen an der Lücke und der Mauern, wo eine Brücke beginnt oder endet
@@ -2353,6 +2420,15 @@
         if (m.lit) m.vz += ((gh + MSL.alt - m.z) * 7 - m.vz) * Math.min(1, h * 6);   // folgt dem Gelände
         else m.vz -= 9.81 * 0.6 * h;
         m.x += c * m.v * h; m.y += s * m.v * h; m.z += m.vz * h;
+        // Mulde und Wellen der Achterbahn: Die Strasse steigt schneller, als die Rakete nachregelt. Sie gleitet dann daran entlang,
+        // nur ein Absatz (Kante eines Kickers) hält sie auf.
+        if (track.crest && m.lit && !gap && Math.abs(surfM.hs) < 1) {
+          track.surface(m.x, m.y, surfM, m.z);
+          const under = surfM.h + 0.3 - m.z;
+          if (!surfM.gap && Math.abs(surfM.lat) <= hw && under > 0 && under < 0.6) {
+            gh = surfM.h; m.z = gh + 0.3; m.vz = Math.max(m.vz, surfM.hs * m.v * (c * surfM.ly - s * surfM.lx));
+          }
+        }
         track.nearest(m.x, m.y, nearM, m.z);
         if (nearM.dist > hw - 0.12 && m.z - gh < 0.85) { exploded = true; break; }            // Leitplanke
         if (nearM.dist > hw + 4) { exploded = true; break; }                                  // weit neben der Strecke
@@ -2780,7 +2856,7 @@
   }
   function toggleCam() {
     ui.cam = CAMS[(CAMS.indexOf(ui.cam) + 1) % CAMS.length];
-    $('btnCam').textContent = 'Kamera: ' + CAM_LABEL[ui.cam];
+    $('btnCam').title = 'Kamera wechseln (C), jetzt: ' + CAM_LABEL[ui.cam];
     cam.snap = true;
     save();
   }
@@ -2795,7 +2871,8 @@
     if (st === soundLabel) return;
     soundLabel = st;
     const b = $('btnSound');
-    b.textContent = st === 'on' ? 'Ton: an' : (st === 'off' ? 'Ton: aus' : 'Ton: klicken zum Starten');
+    setIcon(b, st === 'on' ? 'sound' : 'mute');
+    b.title = st === 'on' ? 'Ton ist an (M)' : st === 'off' ? 'Ton ist aus (M)' : 'Ton: klicken zum Starten';
     b.classList.toggle('attn', st === 'locked');
   }
   function togglePanel() {
@@ -2859,7 +2936,8 @@
     $('btnPanel').addEventListener('click', togglePanel);
     $('btnFull').addEventListener('click', function () { toggleFull(); $('btnFull').blur(); });
     if (!fullSupported()) $('btnFull').style.display = 'none';     // iPhone-Safari kann kein Vollbild für Seiten
-    const fullLabel = function () { $('btnFull').textContent = fullElement() ? 'Vollbild aus' : 'Vollbild'; };
+    const fullLabel = function () { setIcon($('btnFull'), fullElement() ? 'small' : 'full'); };
+    fullLabel();
     document.addEventListener('fullscreenchange', fullLabel); document.addEventListener('webkitfullscreenchange', fullLabel);
     $('btnDemoBoom').addEventListener('click', function () { $('btnDemoBoom').blur(); demoBooms(); });
     $('btnClearMarks').addEventListener('click', function () { skid.clear(); smoke.clear(); sparks.clear(); });
@@ -2894,7 +2972,7 @@
     $('marks').addEventListener('change', function () { ui.marks = $('marks').checked; if (!ui.marks) { skid.clear(); smoke.clear(); } save(); });
 
     document.body.classList.toggle('panel-hidden', ui.panelHidden);
-    $('btnCam').textContent = 'Kamera: ' + CAM_LABEL[ui.cam];
+    $('btnCam').title = 'Kamera wechseln (C), jetzt: ' + CAM_LABEL[ui.cam];
     syncPanel();
   }
   function syncPanel() {
@@ -2985,7 +3063,14 @@
       }
     };
     mark(function (i) { return Math.abs(track.bank[i]) > 0.5; }, '#7a8492');
-    mark(function (i) { return track.gap[i] === 1; }, '#3d9bff');
+    const overGap = function (i) { return track.gap[i] === 1 && track.over[i] === 2; };
+    mark(function (i) { return track.gap[i] === 1 && !overGap(i); }, '#3d9bff');
+    if (track.overs.length) {                       // Sprung über die eigene Strecke: unten die Strasse, darüber gelb gestrichelt der Flug
+      mark(function (i) { return track.over[i] === 1; }, '#30353c');
+      const w = g.lineWidth; g.lineWidth = Math.max(2, w * 0.35);
+      mark(function (i) { return overGap(i) && i % 4 < 2; }, '#ffb400');
+      g.lineWidth = w;
+    }
     mark(function (i) { return track.loopAt[i] > 0; }, '#ffb400');
     mark(function (i) { return track.span[i] === 1; }, '#565d68');           // Brücke: liegt über der Strasse
     mark(function (i) { return track.dirt[i] === 1; }, '#6e5233');           // Sumpf
@@ -3039,11 +3124,14 @@
     }
     if (net.shown !== netText) { net.shown = netText; hud.net.textContent = netText; $('netOut').textContent = netText; }
     const itemText = ammo > 0 ? ammo + (ammo === 1 ? ' Rakete' : ' Raketen') : homing.held ? 'Lenkrakete' : mineItem.held ? '3 Minen' : mineItem.queue > 0 ? mineItem.queue + (mineItem.queue === 1 ? ' Mine' : ' Minen') : shield.held ? 'Schild' : shield.on > 0 ? 'Schild an ' + Math.ceil(shield.on) + ' s' : '–';
+    const mines3 = mineItem.held ? 3 : mineItem.queue;
+    const icon = ammo > 0 ? 'rocket' : homing.held ? 'homing' : mines3 > 0 ? 'mine' : shield.held || shield.on > 0 ? 'shield' : 'none';
+    stripHud(icon, ammo > 0 ? '×' + ammo : icon === 'mine' ? '×' + mines3 : icon === 'shield' && !shield.held ? Math.ceil(shield.on) + ' s' : '');
     if (hud.ammoShown !== itemText || hud.ammoGot) {
       hud.ammo.textContent = itemText; hud.ammo.classList.toggle('has', ammo > 0 || shield.held || shield.on > 0 || homing.held || mineItem.held);
-      $('tItem').textContent = ammo > 0 || shield.held || homing.held || mineItem.held ? itemText : 'Power-Up';
+      setIcon($('tItem'), icon);
       $('tItem').classList.toggle('has', ammo > 0 || shield.held || homing.held || mineItem.held);
-      if (hud.ammoGot) { hud.ammo.classList.remove('got'); void hud.ammo.offsetWidth; hud.ammo.classList.add('got'); hud.ammoGot = false; }
+      if (hud.ammoGot) { hud.ammo.classList.remove('got'); strip.item.classList.remove('got'); void strip.item.offsetWidth; hud.ammo.classList.add('got'); strip.item.classList.add('got'); hud.ammoGot = false; }
       hud.ammoShown = itemText;
     }
     hud.best.textContent = 'Beste Runde ' + (lap.best ? fmtTime(lap.best) : '–') + (lap.last ? ' · Letzte ' + fmtTime(lap.last) : '');
@@ -3098,7 +3186,7 @@
         d.at(L.u + lx * c - ly * s, LW);
         WX[i] = LW.x + d.lx * n; WY[i] = LW.y + d.ly * n; WZ[i] = LW.z; WON[i] = true; WMUD[i] = 0; WFORD[i] = 0;
       }
-      car.mud = 0; car.ford = 0; car.gravel = 0;
+      car.mud = 0; car.ford = 0; car.gravel = 0; car.puddle = 0;
       return;
     }
     let mud = 0, ford = 0, grav = 0;
@@ -3126,6 +3214,9 @@
     }
     car.mud = car.air ? 0 : mud / 4;              // Anteil der Räder im Sumpf, bremst in substep()
     car.ford = car.air ? 0 : ford / 4;            // wie tief die Räder im Wasser stecken, 0..1
+    let pud = 0;
+    if (ui.puddles && puddles.length && !car.air) for (let i = 0; i < 4; i++) if (puddleAt(WX[i], WY[i], WZ[i])) pud++;
+    car.puddle = pud / 4;                         // Anteil der Räder in einer Pfütze
     car.gravel = car.air ? 0 : grav / 4;          // Anteil der Räder im Steinfeld
   }
 
@@ -3222,6 +3313,7 @@
       if (Math.abs(surf.lat) > track.width / 2) { car.wide = true; if (car.z <= 0) offTrack(); return; }
       if (surf.gap || surf.loop) { if (car.z < -1.2) respawn(surf.seg); return; }
       if (car.z > surf.h) return;
+      if (track.over[surf.seg] === 1) { respawn(car.offIdx); return; }   // zu kurz: auf die Strasse unter dem Sprung gefallen
       if (surf.h - car.z > 0.7) {                                   // an der Kante der Landerampe hängen geblieben
         if (car.wide) offTrack(); else respawn(surf.seg);           // oder von der Seite unter die Fahrbahn geraten
         return;
@@ -3281,7 +3373,7 @@
         // wer schnell ist, fährt ohne Lenken oben; wer langsamer wird, wird nach unten gedreht.
         const slope = Math.abs(surf.gl), sg = surf.gl > 0 ? -1 : 1;
         const dx = sg * surf.lx, dy = sg * surf.ly;                 // Richtung bergab
-        const a = P.vmax * P.vmax * track.bankCurv / (0.8 * track.bankSlope) * slope;
+        const a = P.vmax * P.vmax * track.bankK[surf.seg] / (0.8 * track.bankSlope) * slope;
         const as = Math.abs(car.s);
         if (as > 3) {
           // Dämpfung quer zur Strecke (steht für die Reifen): ohne sie pendelt das Auto in der Wand auf und ab
@@ -3450,7 +3542,7 @@
     if (car.air) flyStep(DT);
     else if (ui.mode === 'sim') DS.Physics.step(car, P, input, DT, 1, 1);
     else DS.Arcade.step(car, P, input, DT, 1);
-    if ((car.mud > 0 || car.ford > 0 || car.gravel > 0) && !car.air) mudDrag(DT);
+    if ((car.mud > 0 || car.ford > 0 || car.gravel > 0 || car.puddle > 0) && !car.air) mudDrag(DT);
     collideWalls();
     collideCars();
     collideRocks();
@@ -3461,12 +3553,13 @@
    * Standard rund 125 statt 175 km/h ein. Regler «Bremswirkung Sumpf» (params.mudDrag, beide Modi). */
   function mudDrag(dt) {
     const k = car.mud * (params.mudDrag === undefined ? 100 : params.mudDrag) / 100;
-    const kw = car.ford * (params.waterDrag === undefined ? 100 : params.waterDrag) / 100;   // tiefes Wasser
+    const kw = car.ford * (params.waterDrag === undefined ? 200 : params.waterDrag) / 100;   // tiefes Wasser
     const kg = car.gravel * (params.rockShake === undefined ? 100 : params.rockShake) / 100;  // Schotter
-    if (k <= 0 && kw <= 0 && kg <= 0) return;
+    const kp = (car.puddle || 0) * (params.puddleDrag === undefined ? 200 : params.puddleDrag) / 100;   // Pfütze: kurz, darum kräftig
+    if (k <= 0 && kw <= 0 && kg <= 0 && kp <= 0) return;
     const v = Math.hypot(car.vx, car.vy);
     if (v < 1e-3) return;
-    const f = Math.max(0, v - (k * (1.0 + 0.0045 * v * v) + kw * (1.5 + 0.008 * v * v) + kg * (0.6 + 0.0016 * v * v)) * dt) / v;
+    const f = Math.max(0, v - (k * (1.0 + 0.0045 * v * v) + kw * (1.5 + 0.008 * v * v) + kg * (0.6 + 0.0016 * v * v) + kp * (3 + 0.012 * v * v)) * dt) / v;
     car.vx *= f; car.vy *= f; car.speed *= f; car.u *= f; car.v *= f;
     if (ui.mode !== 'sim') car.s *= f;
   }
@@ -4087,7 +4180,7 @@
   const RACE = { laps: 3, ms: 180000, roll: 4000 };
   const TEST_TRACK = 3, PICK_TRACKS = [0, 1, 2];       // die Testfläche steht nicht zur Wahl, sie gibt es nur in den Einstellungen
   const race = { on: false, phase: '', no: 0, end: 0, t0: 0, racers: [], res: [], wait: 0, laps: 0, done: false, doneAt: 0, myMs: 0, watch: false, target: null, shown: {},
-    votes: [], voters: 0, aborted: false, stop: false, stops: 0, mine: -1, focus: 0 };
+    pos: 0, of: 0, votes: [], voters: 0, aborted: false, stop: false, stops: 0, mine: -1, focus: 0 };
   /* Ohne Online-Dienst (oder wenn das Rennen voll ist) fährt man allein: Nach drei Runden oder nach «Rennen abbrechen»
    * kommt dieselbe Streckenwahl, nur ohne Uhr. */
   const solo = { laps: 0, open: false, aborted: false };
@@ -4224,8 +4317,8 @@
     show(btn, abort);
     if (abort) {
       const n = race.on ? race.racers.filter(function (q) { return !q[2]; }).length : 1;
-      const text = race.on && race.stops ? (race.stop ? 'Abbruch gewünscht ' : 'Rennen abbrechen ') + race.stops + '/' + n : 'Rennen abbrechen';
-      if (race.shown.abort !== text) { race.shown.abort = text; btn.textContent = text; btn.classList.toggle('attn', race.on && race.stops > 0); }
+      const text = race.on && race.stops ? race.stops + '/' + n : '', key = text + race.stop;
+      if (race.shown.abort !== key) { race.shown.abort = key; $('abortCount').textContent = text; btn.classList.toggle('attn', race.on && race.stop); }   // gelb: ich bin dafür
     }
     show($('racePick'), open);
     if (!open) return;
@@ -4275,15 +4368,18 @@
       const t = clock(left), who = race.target ? 'Du schaust ' + race.target.name + ' zu' : '';
       if (race.shown.lobby !== t + who) { race.shown.lobby = t + who; $('lobbyTime').textContent = t; $('lobbyWho').textContent = who; }
     }
-    show(bar, race.on && !lobby && race.phase !== 'pick'); show(list, race.on && race.phase === 'race');
+    race.pos = race.of = 0;
+    show(list, race.on && race.phase === 'race');
     show(board, race.on && race.phase === 'pick' && race.res.length > 0 && (!race.aborted || race.res.some(function (q) { return q.ms; })));
-    if (!race.on) return;
+    if (!race.on) { show(bar, false); return; }
     const rk = ranking(), pos = rk.findIndex(function (q) { return q.me; }) + 1;
+    race.pos = pos; race.of = rk.length;
+    show(bar, !lobby && race.phase !== 'pick' && !(race.phase === 'race' && pos && !race.done));   // im Rennen steht alles in der Leiste oben
     let text;
     if (race.phase === 'count') text = 'Rennen über ' + RACE.laps + ' Runden · Start in ' + Math.max(0, Math.ceil(left / 1000));
     else if (race.phase === 'pick') text = '';
     else if (pos && race.done) text = 'Im Ziel: Platz ' + pos + ' · Rennen endet in höchstens ' + clock(left);
-    else if (pos) text = 'Runde ' + Math.min(RACE.laps, race.laps + 1) + '/' + RACE.laps + ' · Platz ' + pos + '/' + rk.length + ' · ' + clock(left);
+    else if (pos) text = '';
     else text = 'Lobby · nächstes Rennen in höchstens ' + clock(left);
     if (race.shown.bar !== text) { race.shown.bar = text; bar.textContent = text; }
     if (race.phase === 'race') raceRows(list, race.wait ? 'Rennen · ' + race.wait + ' in der Lobby' : 'Rennen', rk.slice(0, 10).map(function (q) {
@@ -4292,6 +4388,36 @@
     if (race.phase === 'pick') raceRows(board, 'Ergebnis', race.res.map(function (q) {
       return { name: q.n, color: NET_COLORS[(q.c | 0) % NET_COLORS.length], me: q.i === net.id, text: q.ms ? fmtTime(q.ms / 1000) : q.laps + (q.laps === 1 ? ' Runde' : ' Runden') };
     }));
+  }
+
+  /* Rennleiste oben links (Wunsch: «neu sieht man klar und deutlich die aktuelle Position oben links, Runde 1/3, die
+   * verbleibende Zeit, aktuelles Power-Up», ausgesucht «C - TV-Rennen»). Allein ohne Online-Dienst: eigene Rundenzeit statt
+   * Restzeit. Auf der Testfläche nur das Power-Up. */
+  const strip = { el: $('strip'), pos: $('sPos'), lap: $('sLap'), time: $('sTime'), item: $('sItem'), shown: {} };
+  function stripSet(key, value, fn) { if (strip.shown[key] !== value) { strip.shown[key] = value; fn(value); } }
+  function stripHud(icon, count) {
+    const on = !pickOpen() && !(race.on && !race.pos), left = race.end - performance.now();
+    stripSet('on', on, function (v) { strip.el.classList.toggle('off', !v); });
+    if (!on) return;
+    const alone = soloMode(), counts = !track.area;
+    stripSet('pos', !counts ? '' : race.on ? race.pos + '/' + race.of : alone ? 'Solo' : '', function (v) {
+      const q = v.split('/');
+      strip.pos.classList.toggle('off', !v); strip.pos.classList.toggle('solo', v === 'Solo');
+      strip.pos.children[0].textContent = q[0]; strip.pos.children[1].textContent = q[1] ? '/' + q[1] : '';
+    });
+    stripSet('lap', !counts ? '' : race.on && race.done ? 'Ziel' : Math.min(RACE.laps, (race.on ? race.laps : solo.laps) + 1) + '/' + RACE.laps, function (v) {
+      strip.lap.classList.toggle('off', !v); strip.lap.querySelector('b').textContent = v;
+    });
+    const t = race.on ? clock(race.phase === 'count' ? RACE.ms : left) : clock(Math.floor(lap.time) * 1000);
+    stripSet('time', !counts ? '' : (race.on ? 'RESTZEIT' : 'RUNDENZEIT') + '|' + t, function (v) {
+      const q = v.split('|'), c = strip.time.firstElementChild;
+      strip.time.classList.toggle('off', !v); if (v) { c.children[0].textContent = q[0]; c.children[1].textContent = q[1]; }
+    });
+    stripSet('last', race.on && race.phase === 'race' && left < 30000, function (v) { strip.time.classList.toggle('last', v); });
+    stripSet('item', icon + '|' + count, function () {
+      setIcon(strip.item.firstElementChild, icon); strip.item.lastElementChild.textContent = count;
+      strip.item.classList.toggle('none', icon === 'none'); strip.item.classList.toggle('shield', icon === 'shield');
+    });
   }
 
   // Je Bild: eigene Lage senden (20-mal pro Sekunde), die anderen einblenden

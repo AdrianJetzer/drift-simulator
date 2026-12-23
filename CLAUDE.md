@@ -60,6 +60,20 @@ leitet auf `/?admin` um, `ADMIN` in `main.js` setzt `body.admin`. Ohne das: kein
 Fahrwerte oder der Simulationsmodus gelten nicht (sie bleiben im Speicher). Kein Passwortschutz. Unter `/admin` ist der Knopf
 auch auf dem Handy da. Kamera «Übersicht», Streckenknopf, Taste T und Share sind entfernt (Wunsch).
 
+## Anzeige (`index.html`, `stripHud` in `js/main.js`)
+
+Wunsch: «neu sieht man klar und deutlich die aktuelle Position oben links, Runde 1/3, die verbleibende Zeit, aktuelles
+Power-Up», «Die Buttons mit Text werden mit Icons dargestellt». Aus fünf Bildern wählte er «C - TV-Rennen».
+
+- `#strip` oben links: schräge Leiste mit Position, Runde, Restzeit (rot unter 30 s) und Power-Up. Kein Power-Up: blasses
+  Fragezeichen, Schild an: blau mit Sekunden. Ohne Online-Dienst «Solo» und Rundenzeit, auf der Testfläche nur das Power-Up,
+  in Lobby und Streckenwahl ausgeblendet. Texte ändern sich nur bei neuem Wert (`stripSet`).
+- Symbole: `ICON` in `main.js`, `setIcon(el, name)`. Knöpfe oben rechts nur mit Symbol, Text im Hinweis (`title`). Rote Zahl an der
+  Flagge = Stimmen für den Abbruch, Flagge gelb = ich bin dafür, Lautsprecher gelb = Ton wartet auf einen Klick.
+- Tempo-Karte (`#hudSpeedCard`) und Anzeige unten links (`#teleCard`, Boost, Gas, Bremse, Controller) nur unter `/admin` (Wunsch).
+  Das Tempo sieht man sonst nirgends, darauf hat Claude hingewiesen, ohne Antwort.
+- Niedrige Fenster (Handy) und schmale (`@container`) verkleinern die Leiste, hochkant stehen die Knöpfe darunter.
+
 ## Dateien
 
 | Datei | Inhalt |
@@ -207,11 +221,22 @@ Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.
      einer engen Kurve, weiter vorn ging nicht. Gemessen: Absprung 127–172 km/h, über den Scannern 9–17 m hoch, Landung
      50–100 m nach der Linie, 4–6 m neben der Mitte (die Rampe zeigt 2 Grad schräg). Ohne Lenken aus der Kurve heraus
      landet man auf der Wiese, mit Lenken nicht.
-2. **Sprungkurs**: aus Geraden und Kreisbögen (`pathBuilder`), rund 1480 m, mit Höhenprofil:
+2. **Sprungkurs**: aus Geraden und Kreisbögen (`pathBuilder`), rund 1940 m (bis v=105 1480 m), mit Höhenprofil:
    - zwei Sprünge (Rampe 3.2 m hoch, Lücken 22 m und 30 m mit Wassergraben, Landerampe 2.4 m hoch),
      nötig sind etwa 100 und 120 km/h an der Kante
    - Steilwand: 180 Grad, Radius 55 m, aussen 50° steil und 12.9 m hoch, Querschnitt parabelförmig
-3. **Achterbahn**: ebenfalls mit `pathBuilder`, rund 2020 m, gebaut auf Wunsch «verrückt». Die erste Fassung mit
+   - Ausbau nach einer Skizze des Benutzers (v=106): nach der Doppel-Haarnadel am Boden durch die Mitte mit zwei leichten
+     Kurven, lange Linkskurve (266 Grad) zurück nach links unten, dort **Sprung über die eigene Strecke** (Rampe 4 m, Lücke 33 m,
+     fast rechtwinklig) direkt in eine zweite Steilwand (137 Grad, Radius 40 m, `banks[].radius`) auf die Zielgerade.
+     Gemessen: Ab rund 120 km/h an der Kante reicht es, bei 114 nicht. Flug 34–52 m, höchstens 8 m hoch. Bis 7 m neben der
+     Mitte oder 8 Grad schräg landet man bei 120 und 165 km/h in der Wand. Anlauf nach dem Rücksetzen: 141 km/h.
+     Runde mit Testfahrer 50–58 s, ohne Rücksetzen.
+   - `jumps[].over`: `buildTrack` markiert `track.over` (1 = Strasse unten, 2 = Rampe, Lücke, Landung) und `track.overs`.
+     `nearest(x, y, out, z)` wählt nach Höhe: Was mehr als 1.5 m über dem Auto liegt, zählt nicht, oben zählt die untere
+     Strasse schlechter. Unter der Lücke kein Wasser und keine Planken. Wer zu kurz springt und auf die untere Strasse fällt,
+     wird zurückgesetzt. Die Mauern von Rampe und Landung müssen mindestens 11.2 m neben der Mitte der unteren Strasse bleiben
+     (jetzt 11.6 m).
+3. **Achterbahn**: ebenfalls mit `pathBuilder`, rund 2090 m, gebaut auf Wunsch «verrückt». Die erste Fassung mit
    Geraden von 400 m fand der Benutzer langweilig, «speziell wenn es zu lange geradeaus geht». Darum gilt hier:
    Gerade Stücke über rund 100 m nur dort, wo ein Kunststück darauf liegt. Der Reihe nach:
    - Startlinie hinter dem Wassergraben, dann der Slalom
@@ -221,11 +246,16 @@ Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.
    - unter der Brücke durch, schnelle Linkskurve, im S (Radius 60 m) hinauf auf die obere Ebene (26 m)
    - Steilwand oben über 180 Grad
    - Brücke auf Pfeilern: im S (Radius 80 m) zurück, über die eigene Strecke hinweg, Rechtskurve (siehe unten)
-   - Kicker am Ende der Brücke: Rampe 22 m lang und 5 m hoch (ein Sprung ohne Lücke), dahinter fällt der Hang 26 m
-     auf 130 m ab. Bei Vollgas 130 m Flug, höchster Punkt 37 m, Landung am Fuss des Hangs.
-   - Doppelwelle: Kuppen 5 m und 6 m hoch, 26 m auseinander, Senke dazwischen nur 2 m tief. Ab rund 150 km/h
-     springt das Auto von der ersten ab und landet auf dem Rücken der zweiten. Langsamer setzt es in der Auffahrt
-     der zweiten auf und verliert Tempo (bis 30 %, in `vertical()`).
+   - Kicker am Ende der Brücke: Rampe 22 m lang und 5 m hoch (ein Sprung ohne Lücke), dahinter fällt der Hang von 26 m
+     in eine **Mulde** 13 m unter der Wiese (v=107, Wunsch: «eine fette Delle …, so dass man nach dem Sprung so wie in ein
+     Loch springt, dann gehts seamless hoch zum ersten gap jump»). Tiefster Punkt 160 m nach der Kante. Landung immer noch im
+     Gefälle: bei 172 km/h nach 145 m, bei 110 nach 58 m.
+   - Doppelwelle direkt aus der Mulde heraus: Kuppen 6 m und 7 m hoch, 30 m auseinander. Der Schwung trägt bei jedem
+     Tempo über beide (ab bei rund 210 m, auf bei 261–268 m, ohne Tempoverlust, gemessen mit 70 bis 178 km/h Anlauf).
+     Die Gerade ist 35 m länger als vorher (395 m), damit vor der Haarnadel Platz zum Bremsen bleibt.
+   - Mulde im Bild: `setGround(holes)` baut die Wiese mit Löchern, `buildWorld()` sucht die Abschnitte mit Höhe unter 0
+     (`pits`). Mauern lehnen sich um `PIT_LEAN` nach aussen. Geht auf jeder Strecke mit negativen Werten in `hills`.
+     Raketen gleiten auf Strecken mit `crest` an der steigenden Strasse entlang, vorher explodierten sie nach dem tiefsten Punkt.
    - Haarnadel rechts (Radius 45 m), Sprung über den Wassergraben (Lücke 22 m)
 
 4. **Testfläche** (Wunsch: «mega einfach, ich will einfach eine ganz grosse fläche, zum rumfahren und Fahrverhalten
@@ -274,8 +304,11 @@ Alles Streckenabhängige in der Szene hängt an der Gruppe `world` und wird in `
 
 ## Wasserpfützen (`js/main.js`)
 
-Auf Wunsch «Wasser Pfützen …, die spritzen wenn man drüber fährt». Nur Bild, Ton und Vibration, die Fahrphysik
-merkt nichts davon (nicht verlangt, «Physik jetzt auch toll»).
+Auf Wunsch «Wasser Pfützen …, die spritzen wenn man drüber fährt». Seit v=108 bremsen sie auch (Wunsch: «du musst noch
+"Bremswirkung Pfützen" einbauen, und es auch mal auf 100% setzen»): `car.puddle` = Anteil der Räder in einer Pfütze
+(`wheelPositions()`), in `mudDrag()` mit `puddle · (3 + 0.012 · v²)` m/s², beide Modi. Regler «Bremswirkung Pfützen» (Gruppe
+«Gelände», `params.puddleDrag`, bis 400 %, Standard seit v=109 200 %, Wunsch des Benutzers). Gemessen mit Vollgas, Tempo nach der Pfütze gegenüber 0 %: aus 170 km/h
+9–20 km/h weniger, aus 120 7–16 weniger, bei 200 % aus 170 18–39 weniger. Mit ausgeschalteten Pfützen («Ansicht») bremst nichts.
 
 - `buildPuddles()` (am Ende von `buildWorld()`): rund eine Pfütze je 170 m, fester Zufall je Strecke, also immer
   an denselben Stellen. Nicht auf Rampen und Landungen, über Lücken, auf der Brücke, in der Steilwand, an Kreuzungen,
@@ -387,7 +420,7 @@ Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen
   Verbindungen von den Seiten in `ORIGINS` an (Server: die sslip-Adresse; lokal: localhost:8377). Lebenszeichen alle 15 s.
   Farben: zwölf, jede Verbindung bekommt eine freie.
 - Lokal: `node deploy/server/relay/relay.js` (Port 8378). Das Spiel sucht den Dienst unter localhost auf Port 8378,
-  sonst unter `/ws` derselben Adresse. Ohne Dienst steht im HUD «offline», es versucht es mit wachsendem Abstand
+  sonst unter `/ws` derselben Adresse. Ohne Dienst steht in der Leiste «Solo», es versucht es mit wachsendem Abstand
   (bis 30 s) wieder. Unter `file://` gibt es keinen Online-Modus.
 - Im Spiel (Abschnitt «Online» in `main.js`): `netStep()` je Bild nach `updateCarView()` sendet Uhrzeit, Lage und
   Drehung von `carView.group` (Quaternion, gilt auch im Looping), Federung der Karosserie, Lenkwinkel, Tempo und
@@ -413,7 +446,7 @@ Auf Wunsch: «Jeder, der auf der Webseite ist erhält ein Auto, und alle spielen
   rund 0.5 s ab), sonst bliebe man an seiner veralteten Lage hängen. Funken, Ton, Vibration. Gemessen: Auffahren mit
   81 km/h auf ein stehendes Auto, danach 29 km/h, das andere rund 3 m weitergeschoben, kein Durchdringen.
   Streifen mit 107 km/h kostet rund 10 km/h. Mit zwei echten Fahrern noch nicht gefahren.
-- Panel «Online»: Name (`ui.name`, gespeichert, sonst «Fahrer NN»). HUD-Zeile «Online»: allein, n Fahrer, offline.
+- Panel «Online»: Name (`ui.name`, gespeichert, sonst «Fahrer NN»). Zeile «Online» in Panel und Tempo-Karte (nur `/admin`): allein, n Fahrer, offline.
   Alle im Rennen sehen sich, wer auf der Testfläche ist, sieht nur die Fahrer dort.
 - Gemessen: lokal mit 0–45 ms zufälligem Verzug je Meldung fährt ein fremdes Auto gleichmässig (30 m/s, ±2 %).
   Auf dem Server über wss: grösster Tempo-Sprung zwischen zwei Bildern 1.5 m/s. Mit zwei echten Fahrern über
@@ -432,7 +465,7 @@ Auf die Frage «erkennst du, wenn das Game auf einem Handy läuft? Kannst du ein
   (Wunsch: «den Drift Button will ich nicht, den Bremsen Button will ich nicht (macht alles einfacher für den moment)»),
   die Knöpfe stehen noch im HTML. Gas weg bremst von selbst, rückwärts fahren geht auf dem Handy so nicht. Pointer Events mit
   Capture, jedes Feld folgt seinem Finger, mehrere gleichzeitig. `readInput()` mischt `touch` wie Tastatur und Controller.
-- Layout mit `body.touch`: Knopf «Einstellungen» aus (Wunsch des Benutzers, damit ist dort auch das Namensfeld nicht erreichbar), Anzeige mit Gas, Bremse, Lenkung (`#teleCard`) aus, Tempo-Karte kleiner, Knöpfe oben kleiner,
+- Layout mit `body.touch`: Knopf «Einstellungen» und damit das Namensfeld nur unter `/admin`, Anzeige mit Gas, Bremse, Lenkung (`#teleCard`) aus, Rennleiste kleiner,
   Ränder der Kamera-Aussparung (`env(safe-area-inset-…)`). Kein Zoomen und Scrollen (`viewport`, `touch-action`).
   Hochkant: Hinweis «Handy quer halten», spielbar bleibt es.
 - Ton startet mit der ersten Berührung (`pointerdown` in `audio.js`).
@@ -461,7 +494,7 @@ mal links, mal rechts. Aber immer gleich.»
   man es trägt, kann man keine neue Power-Ups einsammeln … Max 3»). Mit Raketen im Vorrat oder einem getragenen Schild
   bleibt die Platte liegen («Erst alle Raketen abfeuern» bzw. «Erst das Schild einschalten»). Die Platte erlischt für
   1 s, danach leuchtet sie kurz auf. Dazu Funken (`padSparks`), Meldung, Ton (`DS.Audio.pickup`), kurze Vibration.
-  Anzeige «Power-Up» im HUD (`hudAmmo`): «3 Raketen», «Schild», «Schild an 6 s» oder «–». Auf der Platte steht ein
+  Anzeige in der Rennleiste und auf dem Handy-Knopf als Symbol, als Text («3 Raketen») in der Tempo-Karte (`hudAmmo`). Auf der Platte steht ein
   Fragezeichen (früher drei Pfeile), oben zeigt in Fahrtrichtung.
 
 ## Rennen im Online-Modus (`deploy/server/relay/relay.js`, `js/main.js` Abschnitt «Rennen»)
@@ -498,7 +531,7 @@ Rennen / die in der Lobby dürfen jetzt mitfahren».
   aus und schaut dann ebenso zu. Keine Waffen, Treffer und Stösse ausserhalb des Rennens (`raceOut`).
   Beim Zuschauen vibriert nichts, weder Controller noch Handy (Wunsch des Benutzers).
 - Anzeige: Lobby als grosser Dialog in der Mitte (`#raceLobby`, eine Zeile in der Leiste war ihm zu unauffällig),
-  sonst Leiste unten (Runde, Platz, Restzeit), Countdown gross, Rangliste links (nicht auf dem Handy und unter 760 px
+  sonst Rennleiste oben links, Leiste unten nur beim Countdown und im Ziel, Countdown gross, Rangliste links (nicht auf dem Handy und unter 480 px, `/admin` 900 px
   Höhe), Ergebnis in der Mitte. Platz aus Runden und Weg (`myProg`, geht als 15. Wert in der Lage mit, Merker 16 = im Ziel).
 - «Zurück zum Start» (Knopf, Taste R, Options) hat der Benutzer entfernen lassen. `resetCar()` braucht das Spiel selbst
   weiter (Startaufstellung, Streckenwechsel), zum Prüfen `DS.app.reset()`.
@@ -664,7 +697,9 @@ mit beiden Räder drin», dazu «eine Sonne …, mit guter Reflektion. Es ist ei
   Wasserfläche gespiegelten Kamera in `waterRT` (halbe Auflösung), mit globaler Schnittebene, nur wenn die Kamera
   näher als 450 m ist. Gemessen: Bildaufbau gleich schnell wie ohne (rund 1.5 ms bei 1860 × 1640).
 - Im Wasser: `WFORD` je Rad, `car.ford`; bremst in `mudDrag()` mit `ford · (1.5 + 0.008 · v²)`, Regler
-  «Bremswirkung Wasser» (`params.waterDrag`). Viel Gischt, Schaum auf dem Wasser (`foam`), lautes Rauschen, Vibration.
+  «Bremswirkung Wasser» (`params.waterDrag`, bis 400 %, Standard seit v=109 200 %, Wunsch des Benutzers). Gemessen mit Vollgas:
+  mit 160 km/h hinein, bei 200 % mit 104 wieder hinaus (100 %: 130, 0 %: 167), aus dem Stand mitten drin 2.6 s bis draussen.
+  Viel Gischt, Schaum auf dem Wasser (`foam`), lautes Rauschen, Vibration.
 - Spritzwasser (Pfützen und Furt): Der Benutzer wollte statt grosser Kugeln «mehr kleine, feine Wasser spritzer, the
   real deal». Danach «noch etwas mehr übertrieben»: Mengen rund verdoppelt, `SPLASH_AMP` 1.45 macht es höher und weiter.
   Darum `makeDrops()`: Punktwolken mit eigenem Shader, `drops` (bis 60 000 Tropfen, 1–3 cm, Schwerkraft,
@@ -789,7 +824,8 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
-- Stand v=104 ist auf dem Server (23.12.2026), mit Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
+- Sprungkurs-Ausbau (v=106): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.
+- Stand v=109 ist auf dem Server (23.12.2026), mit Sprungkurs-Ausbau, Mulde der Achterbahn, bremsenden Pfützen, Rennleiste und Symbol-Knöpfen, Online-Rennen, Streckenwahl, «Rennen abbrechen» und `/admin`
   (diese drei geprüft mit künstlichen Fahrern, nicht mit echten): Blender-Auto, Rally-Abschnitt, Sumpf, Steinfeld, Furt, Abendsonne,
   Scheinwerfer, Pfützen, Leistungsoptimierung, Raketenwerfer, Ziel-Kicker mit Nebel, Power-Up-Platten (Raketen, Schild,
   Lenkrakete, Minen), Online-Modus mit Treffern und Zusammenstoss, Touch-Steuerung (nur Lenken, Gas, Power-Up), Vollbild-Knopf, eigene Explosionen je Waffe, weicher Seitenwechsel und Abfangen im Drift.
@@ -827,4 +863,4 @@ muss die Versionsnummer erhöhen und migrieren.
   Nickens an der Kante). Der steile Kicker und der freie Flug mit Rücksetzen von der Wiese sind gemessen und im
   Standbild geprüft, von ihm aber noch nicht gefahren.
 - Im Flug gehen Auto und Bäume, Pfeiler oder Werbetafeln durcheinander hindurch, dafür gibt es keine Kollision.
-- Am Kicker landet das Auto bei Vollgas flach am Fuss des Hangs. Ob das zu hart wirkt, ist offen.
+- Mulde der Achterbahn (v=107): gemessen und im Standbild geprüft, vom Benutzer noch nicht gefahren.

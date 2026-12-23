@@ -134,11 +134,11 @@
   }
 
   function stunt() {
-    const p = pathBuilder(130, 30, 0), jumps = [], banks = [];
+    const p = pathBuilder(165, 30, 0), jumps = [], banks = [];
     // Start-Ziel-Gerade mit dem ersten Sprung
-    p.line(136);
+    p.line(126);
     jumps.push({ s: p.len(), ramp: 20, height: 3.2, gap: 22, land: 24, landH: 2.4 });
-    p.line(134);
+    p.line(109);
     // Steilwand: 180 Grad nach links
     const b0 = p.len();
     p.arc(55, 180);
@@ -157,10 +157,19 @@
     p.arc(20, -180);                    // Doppel-Haarnadel
     p.line(20);
     p.arc(25, 180);
-    p.line(40);
-    p.arc(30, 45); p.arc(30, -45);      // Schikane
-    p.line(37.57);
-    p.arc(40, 90);                      // Schlusskurve
+    // Nach der Skizze des Benutzers: am Boden durch die Mitte mit zwei leichten Kurven, dann eine lange Linkskurve
+    // zurück nach links unten. Dort kreuzt sich die Strecke fast rechtwinklig: Man springt über die eigene Strasse
+    // und landet in einer Steilwand, die zurück auf die Zielgerade führt.
+    p.line(33);
+    p.arc(35, 100); p.arc(43, -53);
+    p.line(42);
+    p.arc(74, 125); p.arc(54, 141);
+    p.line(109.3330);                   // schliesst die Strecke in Nord-Süd-Richtung, siehe closeError
+    // Kreuzung 88.6 m nach dem Beginn dieser Geraden, die Lücke liegt je 16.5 m davor und dahinter
+    const lip = p.len() - 109.3330 + 72.15, w0 = p.len();
+    jumps.push({ s: lip, ramp: 22, height: 4, gap: 33, land: 48, landH: 2.6, over: true });
+    p.arc(40, 137);
+    banks.push({ s0: w0 + 16, s1: p.len() - 22, tin: 24, tout: 44, side: -1, radius: 40 });
     const err = p.close();
     return { dense: p.pts, jumps: jumps, banks: banks, bankAngle: 50, bankRadius: 55, closeError: err };
   }
@@ -202,15 +211,16 @@
     p.arc(50, -90);
     p.line(75);
     bridges.push({ s0: v0 + 25, s1: p.len() - 27 });
-    // Kicker am höchsten Punkt: 5 m hohe Rampe, dahinter fällt der Landehang 26 m ab
+    // Kicker am höchsten Punkt: 5 m hohe Rampe, dahinter fällt der Hang in eine 13 m tiefe Mulde unter die Wiese ab (Wunsch:
+    // «so dass man nach dem Sprung so wie in ein Loch springt»). Bei Vollgas setzt man kurz vor dem tiefsten Punkt auf.
     const k0 = p.len();
     jumps.push({ s: k0, ramp: 22, height: 5, gap: 0, land: 0, landH: 0 });
-    hills.push([k0, TOP], [k0 + 130, 0]);
-    // Doppelwelle: zwei Kuppen 26 m auseinander, die zweite etwas höher.
+    hills.push([k0, TOP], [k0 + 160, -13]);
+    // Aus der Mulde geht es ohne Absatz hinauf auf die Doppelwelle: zwei Kuppen 30 m auseinander, die zweite etwas höher.
     // Mit Vollgas springt man von der ersten ab und setzt auf dem Rücken der zweiten auf.
     // Die Senke dazwischen ist flach gehalten: Eine steile zweite Auffahrt schleudert das Auto, das zu kurz springt, 100 m weit.
-    hills.push([k0 + 170, 0], [k0 + 200, 5], [k0 + 208, 3], [k0 + 226, 6], [k0 + 275, 0]);
-    p.line(360);
+    hills.push([k0 + 228, 6], [k0 + 240, 4.5], [k0 + 258, 7], [k0 + 323, 0]);
+    p.line(395);
     p.arc(45, -180);                    // Haarnadel rechts zurück auf die Start-Ziel-Gerade
     // Sprung über den Wassergraben, die Landung liegt kurz vor der Startlinie
     p.line(45);
@@ -307,14 +317,16 @@
       }
       return {
         start: (lip - nR + N) % N, lip: lip % N, gapEnd: (lip + nG) % N, end: (lip + nG + nL) % N,
-        height: jd.height, landH: jd.landH, gapLen: nG * ds, fog: !!jd.fog
+        height: jd.height, landH: jd.landH, gapLen: nG * ds, fog: !!jd.fog, over: !!jd.over
       };
     });
+    const bankK = new Float32Array(N).fill(1 / (made.bankRadius || 55));   // Krümmung, auf die die Steilwand abgestimmt ist
     made.banks.forEach(function (bd) {
       const i0 = idxOf(bd.s0), i1 = idxOf(bd.s1), nIn = Math.round(bd.tin / ds), nOut = Math.round(bd.tout / ds);
       for (let i = i0 - nIn; i <= i1 + nOut; i++) {
         const f = i < i0 ? smooth((i - (i0 - nIn)) / nIn) : (i > i1 ? smooth(((i1 + nOut) - i) / nOut) : 1);
         bank[(i + N) % N] = bd.side * f;
+        if (bd.radius) bankK[(i + N) % N] = 1 / bd.radius;
       }
     });
     // ---------------- Grundhöhe: zwischen den Stützpunkten weiche Übergänge, an jedem Stützpunkt waagrecht
@@ -441,6 +453,26 @@
       crossings.push({ x: cx, y: cy, h: hA[bi], low: hA[bj], top: bi, under: bj, radius: R });
     });
     const zoned = crossings.length > 0;
+    /* Sprung über die eigene Strecke (jumps[].over): Auch dort liegen in der Draufsicht zwei Fahrbahnen übereinander.
+     * over: 1 = Strasse unten, 2 = Rampe, Lücke und Landung; overH = Höhe, in der man dort unterwegs ist (über der Lücke
+     * die Flughöhe von der Kante zur Landung). Wer unten fährt, sieht nichts, was mehr als 1.5 m über ihm liegt. */
+    const over = new Uint8Array(N), overH = new Float32Array(N), overs = [];
+    jumps.forEach(function (j) {
+      if (!j.over) return;
+      const nAll = (j.end - j.start + N) % N, nGap = (j.gapEnd - j.lip + N) % N, mid = (j.lip + (nGap >> 1)) % N;
+      for (let k = 0; k <= nAll; k++) {
+        const i = (j.start + k) % N, g = (i - j.lip + N) % N;
+        over[i] = 2; overH[i] = gap[i] ? j.height + (j.landH - j.height) * g / nGap : hA[i];
+      }
+      let best = Infinity, bj = 0;
+      for (let i = 0; i < N; i++) {
+        const d = Math.hypot(px[i] - px[mid], py[i] - py[mid]);
+        if (!over[i] && d < best) { best = d; bj = i; }
+      }
+      for (let k = -30; k <= 30; k++) { const i = (bj + k + N) % N; if (!over[i]) over[i] = 1; }
+      overs.push({ x: px[bj], y: py[bj], under: bj, jump: j });
+    });
+    const stacked = overs.length > 0;
 
     /* Höhe aus der Querneigung b an der seitlichen Position off (positiv = links der Mittellinie) */
     const bankH = function (b, off) {
@@ -453,7 +485,7 @@
     const track = {
       name: def.name, N: N, ds: ds, px: px, py: py, tx: tx, ty: ty, curv: curv, width: width, length: length,
       bbox: { minX: minX, maxX: maxX, minY: minY, maxY: maxY },
-      gap: gap, bank: bank, dirt: dirt, ford: ford, fordLevel: fordLevel, rock: rock, jumps: jumps, loops: loops, loopAt: loopAt, span: span, crossings: crossings, bankHeight: BANK_H, bankSlope: BANK_SLOPE, bankCurv: 1 / (made.bankRadius || 55), closeError: made.closeError || 0,
+      gap: gap, bank: bank, dirt: dirt, ford: ford, fordLevel: fordLevel, rock: rock, jumps: jumps, loops: loops, loopAt: loopAt, span: span, crossings: crossings, over: over, overs: overs, bankK: bankK, bankHeight: BANK_H, bankSlope: BANK_SLOPE, bankCurv: 1 / (made.bankRadius || 55), closeError: made.closeError || 0,
       hasHeight: jumps.length > 0 || made.banks.length > 0 || hills.length > 0 || loops.length > 0,
       high: hills.length > 0 || loops.length > 0,       // echte Höhenunterschiede: die Kamera von oben fährt mit
       area: made.area || 0,                             // Testfläche: Radius der Scheibe um (0, 0), sonst 0
@@ -463,7 +495,7 @@
        * auf der eigenen Höhe (Brücke oder Strasse darunter). Ohne z zählt nur die Draufsicht. */
       nearest: function (x, y, out, z) {
         let best = Infinity, bi = 0;
-        const byHeight = zoned && z !== undefined;
+        const byHeight = zoned && z !== undefined, byLevel = stacked && z !== undefined;
         for (let i = 0; i < N; i++) {
           const dx = x - px[i], dy = y - py[i];
           let d = dx * dx + dy * dy;
@@ -471,6 +503,10 @@
             const dz = hA[i] - z;
             if (dz > 1.5) continue;              // liegt über dem Auto (Brücke): wer darunter fährt oder fliegt, meint die Strasse
             d += 4 * dz * dz;
+          }
+          if (byLevel && over[i]) {
+            if (over[i] === 2) { if (overH[i] - z > 1.5) continue; }   // liegt über dem Auto
+            else if (z > 0) d += 4 * z * z;                            // Strasse unten, das Auto ist darüber
           }
           if (d < best) { best = d; bi = i; }
         }

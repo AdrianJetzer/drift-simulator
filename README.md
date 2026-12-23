@@ -36,9 +36,10 @@ sobald eine Taste daran gedrückt wird.
 ## Was drin ist
 
 - **Zwei Fahrmodi**: Arcade (Standard) und Simulation mit Reifenphysik.
-- **Drei Strecken**: Rundkurs, Sprungkurs mit zwei Sprüngen über Wassergräben und einer Steilwand, und die Achterbahn
+- **Drei Strecken**: Rundkurs, Sprungkurs mit zwei Sprüngen über Wassergräben, einem Sprung über die eigene Strecke und zwei Steilwänden, und die Achterbahn
   mit steilem Kicker, Anstieg im S auf eine obere Ebene, Steilwand, einer Brücke über die eigene Strecke, einem Kicker
-  am höchsten Punkt, einer Doppelwelle und einem Wassergraben.
+  am höchsten Punkt, einer tiefen Mulde, einer Doppelwelle und einem Wassergraben.
+- **Rennleiste** oben links: Position, Runde, Restzeit und Power-Up. Tempo und Fahrdaten nur unter `/admin`.
 - **Zwei Kameras**: von oben, von hinten.
 - **Einstellungen**: nur unter `/admin`, zum Beispiel http://localhost:8377/admin.
 - **Leitplanken** rundum, das Auto kann die Strecke nicht verlassen.

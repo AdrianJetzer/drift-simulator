@@ -190,8 +190,10 @@
         hint: 'Wie stark der Schlamm auf dem Rundkurs bremst. 100 % = bei Vollgas rund 125 statt 175 km/h. 0 = kein Unterschied.' },
       { key: 'rockShake', label: 'Steinfeld rüttelt', min: 0, max: 200, step: 10, def: 100, unit: '%', dec: 0,
         hint: 'Wie stark die kleinen Steine auf dem Rundkurs das Auto durchschütteln, versetzen und bremsen. Die Felsbrocken bleiben hart.' },
-      { key: 'waterDrag', label: 'Bremswirkung Wasser', min: 0, max: 200, step: 10, def: 100, unit: '%', dec: 0,
-        hint: 'Wie stark das tiefe Wasser vor dem Ziel auf dem Rundkurs bremst. 0 = kein Unterschied.' }
+      { key: 'waterDrag', label: 'Bremswirkung Wasser', min: 0, max: 400, step: 10, def: 200, unit: '%', dec: 0,
+        hint: 'Wie stark das tiefe Wasser vor dem Ziel auf dem Rundkurs bremst. 0 = kein Unterschied.' },
+      { key: 'puddleDrag', label: 'Bremswirkung Pfützen', min: 0, max: 400, step: 10, def: 200, unit: '%', dec: 0,
+        hint: 'Wie stark die Wasserpfützen auf allen Strecken bremsen. Je schneller und je mehr Räder im Wasser, desto stärker. 0 = kein Unterschied.' }
     ]
   };
   ARCADE_GROUPS.push(TERRAIN_GROUP);
