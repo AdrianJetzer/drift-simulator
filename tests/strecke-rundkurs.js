@@ -1,0 +1,11 @@
+// Geometrie Rundkurs, die anderen Strecken verglichen mit einem Git-Stand (Standard HEAD).
+const fs=require('fs'),vm=require('vm');const w={};vm.runInNewContext(fs.readFileSync(__dirname+'/../js/track.js','utf8'),{window:w});
+const o0={};vm.runInNewContext(require('child_process').execFileSync('git',['show',(process.argv[2]||'HEAD')+':js/track.js'],{cwd:__dirname,encoding:'utf8'}),{window:o0});
+for(const k of [1,2,3]){const a=w.DS.buildTrack(k,21.6,1.5),b=o0.DS.buildTrack(k,21.6,1.5);let d=0;const p={},q={};for(let n=0;n<4000;n++){const x=Math.random()*700-200,y=Math.random()*600-200,z=Math.random()*9;a.surface(x,y,p,z);b.surface(x,y,q,z);d=Math.max(d,Math.abs(p.h-q.h),Math.abs(p.lat-q.lat))}console.log('Strecke',k+1,'unverändert, grösster Unterschied',d)}
+const t=w.DS.buildTrack(0,21.6,1.5),N=t.N;let mx=0,mc=0,gaps=0;
+for(let i=0;i<N;i++){const a=t.hAt(i,0,0),b=t.hAt(i,1,0);if(i*t.ds<1300){mx=Math.max(mx,Math.abs(b-a)/t.ds);if(Math.abs(b-t.hAt((i+1)%N,0,0))>.01)gaps++}}
+console.log('steilste Stelle',(mx*100).toFixed(0)+'%','Absätze',gaps,'Spannen:');let st=-1;for(let i=0;i<=N;i++){const s=i<N&&t.span[i];if(s&&st<0)st=i;if(!s&&st>=0){let m=9;for(let k=st;k<i;k++)m=Math.min(m,t.hAt(k,0,0),t.hAt(k,1,0));console.log(' s',(st*t.ds)|0,'bis',(i*t.ds)|0,'tiefste Stelle',m.toFixed(2));st=-1}}
+const c=t.cut;console.log('cut len',c.len.toFixed(1),'railQ',c.railQ.toFixed(1),'Linie',c.lineLen.toFixed(0),'statt',(c.s1-c.s0).toFixed(0),'Höhe an den Mündungen',[-10,-6,0,6,10].map(d=>[t.hAt(c.iA+d,0,0).toFixed(2),t.hAt(c.iB+d,0,0).toFixed(2)].join('/')).join(' '));
+let hj=0,edge=0;const o={},n={};for(const L of [-6,-3,0,3,6]){let pi=-1,ph=null;for(let q=0;q<=c.len;q+=.2){const x=c.ax+c.ux*q-c.uy*L,y=c.ay+c.uy*q+c.ux*L;t.surface(x,y,o,0);t.nearest(x,y,n,0);if(ph!==null)hj=Math.max(hj,Math.abs(o.h-ph));if(n.dist>10.8)edge++;ph=o.h}}console.log('grösster Höhensprung',hj.toFixed(3),'Punkte ausserhalb',edge);
+let nan=0;c.line.forEach(p=>{t.nearest(p[0],p[1],n,0);if(!(n.dist<8.5))nan++});console.log('Fahrlinie zu nah am Rand',nan);
+const tr={};let g='';for(let k=0;k<196;k+=.1)if(t.trainDue(k)===0){t.trainAt(k,tr);if(!(tr.on&&tr.x1>c.ax-9&&tr.x0<c.ax+9))g+=' '+k.toFixed(1)}console.log('Übergang belegt ohne Zug:',g||'nie');console.log('Zug am Übergang ab',[0,30,55,78,103,127,150,173].map(q=>(q+t.trainDue(q)).toFixed(1)).join(' '));

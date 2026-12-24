@@ -1,0 +1,17 @@
+// Rundkurs im Offline-Rennen. Aufruf mit 1 (Zugtreffer, Schild), 2 (Bildzeit, Bilder), 3 (zählen Runden mit Abkürzung?).
+(async()=>{const part=+process.argv[2];const b=await require('./browser').open(9530+part);await b.size(1200,720,1);await b.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.ERR=[];addEventListener("error",e=>ERR.push(e.message+' '+e.lineno))`});
+await b.send('Page.navigate',{url:'http://localhost:8377/'});await b.sleep(2500);await b.ev(`DS.app.homePlay('offline')`);
+await b.ev(`window.wait=ms=>new Promise(r=>setTimeout(r,ms));(async()=>{const t=performance.now();while(DS.app.race.phase!=='race'&&performance.now()-t<12000)await wait(50)})()`);
+if(part===1){console.log('Treffer',await b.ev(`(async()=>{const A=DS.app,c=A.car,T=A.track,K=T.cut,out={};const put=(t,z,u)=>{A.wreck.t=0;A.wreck.shield=0;A.placeCar(K.iA);c.x=K.ax+K.ux*K.railQ;c.y=T.rail.y+(u||0);c.z=z||0;c.s=0;c.psi=c.theta=1.57;A.race.t0=performance.now()-t*1000};
+const sent=[];const ws=A.net.ws,os=ws.send;ws.send=function(x){if(x.indexOf('"hit"')>0)sent.push(x);os.call(ws,x)};
+const until=async()=>{const t0=performance.now();while(!(A.wreck.t>0)&&performance.now()-t0<4000)await wait(8);return A.wreck.t>0?((performance.now()-t0)/1000).toFixed(2)+' s':'nie'};
+put(17.2);out.erwischt=await until();out.meldung=document.getElementById('hudMsg').textContent;await wait(3200);out.danach=[c.x.toFixed(0),c.y.toFixed(0),'z '+c.z.toFixed(1),'Wrack '+A.wreck.t];
+put(17.2);A.shield.on=8;out.mitSchild=await until();await wait(2400);
+put(17.2,0,-9);out.neunMeterDaneben=await until();out.gemeldet=sent.length;return JSON.stringify(out)})()`));}
+if(part===2){console.log('Bilder',await b.ev(`(async()=>{const A=DS.app;A.placeCar(560);A.race.t0=performance.now()-12500;const d=[];let l=performance.now(),p0=A.renderer.info.programs.length;for(let k=0;k<480;k++){await new Promise(r=>requestAnimationFrame(r));const n=performance.now();d.push([n-l,k,A.renderer.info.programs.length]);l=n}const s=d.map(q=>q[0]).sort((a,b)=>a-b);return JSON.stringify({median:s[240].toFixed(1),laengste:d.filter(q=>q[0]>25).map(q=>q[1]+':'+q[0].toFixed(0)+'ms'),shaderVorher:p0,nachher:d[479][2],aufrufe:A.renderer.info.render.calls})})()`));
+await b.ev(`(()=>{const A=DS.app,c=A.car,K=A.track.cut;A.hold=true;A.placeCar(K.iA);c.x=K.ax+K.ux*8;c.y=K.ay+K.uy*8;c.psi=c.theta=1.57;A.race.t0=performance.now()-17000;})()`);await b.sleep(900);await b.shot('fahr1.jpg',88);
+await b.ev(`(()=>{const A=DS.app;A.placeCar(Math.round(985/A.track.ds)-12);A.race.t0=performance.now()-11600;})()`);await b.sleep(700);await b.shot('fahr2.jpg',88);}
+if(part===3){console.log('Runde',await b.ev(`(async()=>{const A=DS.app,c=A.car,T=A.track,K=T.cut;A.hold=true;const out=[];for(const cut of [1,0]){const l0=A.race.laps;A.race.t0=performance.now()-200000*0-60000*(out.length+1);const pts=[];for(let i=4;i<T.N+8;i++){const s=i*T.ds;if(cut&&s>=K.s0&&s<=K.s1){if(!pts.c){pts.c=1;K.line.forEach(p=>pts.push(p))}}else pts.push([T.px[i%T.N],T.py[i%T.N]])}
+let maxJump=0,pp=null;for(let k=1;k<pts.length;k++){const p=pts[k],q=pts[k-1];c.x=p[0];c.y=p[1];c.psi=Math.atan2(p[1]-q[1],p[0]-q[0]);c.theta=c.psi;c.s=30;c.speed=30;const o={};T.surface(c.x,c.y,o,c.z);c.z=o.h;c.air=false;A.simulate(0.0001)}
+out.push((cut?'mit Abkürzung':'normal')+': Runden +'+(A.race.laps-l0))}return out.join(', ')})()`));}
+console.log(part,await b.ev(`JSON.stringify(ERR)`));b.close();process.exit()})();

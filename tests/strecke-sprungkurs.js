@@ -1,0 +1,6 @@
+// Geometrie Sprungkurs, die anderen Strecken verglichen mit einem Git-Stand (Standard HEAD).
+const fs=require('fs'),vm=require('vm');const w={};vm.runInNewContext(fs.readFileSync(__dirname+'/../js/track.js','utf8'),{window:w});
+const old={};vm.runInNewContext(require('child_process').execFileSync('git',['show',(process.argv[2]||'HEAD')+':js/track.js'],{cwd:__dirname,encoding:'utf8'}),{window:old});
+for(const k of [0,2,3]){const a=w.DS.buildTrack(k,21.6,1.5),b=old.DS.buildTrack(k,21.6,1.5);let m=0;for(let i=0;i<a.N;i++)m=Math.max(m,Math.abs(a.px[i]-b.px[i]),Math.abs(a.py[i]-b.py[i]),Math.abs(a.hAt(i,0,0)-b.hAt(i,0,0)));let d=0;if(a.rail)for(let t=0;t<189;t+=.1)d=Math.max(d,Math.abs(a.trainDue(t)-b.trainDue(t)));console.log('Strecke',k+1,'Unterschied',m,'Fahrplan',d,a.N===b.N)}
+const t=w.DS.buildTrack(1,21.6,1.5);console.log('Fehler Schluss',t.closeError,JSON.stringify(t.rail),'Länge',t.length);let dm=1e9;for(let i=0;i<t.N;i++){const X=t.px[i];if(t.rail.cross.every(c=>Math.abs(t.py[i]-c.X)>12))dm=Math.min(dm,Math.abs(X-304)-10.8)}console.log('freier Raum neben Gleis',dm.toFixed(1));
+for(const c of [0,1]){const a=[];let p=1;for(let s=0;s<180;s+=.05){const d=t.trainDue(s,c);if(d===0&&p>0)a.push(s.toFixed(0));p=d}console.log('Übergang',c,'belegt ab',a.join(' '))}

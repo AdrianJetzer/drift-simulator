@@ -1,7 +1,7 @@
 # Drift-Simulator – Hinweise für Claude Code
 
 Auto-Drift-Spiel im Browser: echtes 3D (three.js), Arcade-Fahrphysik mit Drift wie bei Mario Kart,
-Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. Stand: 18.12.2026.
+Regler für alle Fahrwerte, PS4-Controller, synthetischer Ton, drei Strecken. Stand: 24.12.2026 (v=126).
 
 ## Mit dem Benutzer arbeiten
 
@@ -101,6 +101,7 @@ Power-Up», «Die Buttons mit Text werden mit Icons dargestellt». Aus fünf Bil
 | `music/title.m4a` | Titelsong |
 | `blender/titel/` | Skripte für das Titelbild |
 | `serve.ps1` | Kleiner statischer Webserver in PowerShell |
+| `tests/` | Prüfskripte für Node und unsichtbaren Browser, Übersicht in `tests/README.md` |
 
 ## Home, Offline und Online (`js/main.js` Abschnitt «Home», `js/room.js`, v=116)
 
@@ -244,7 +245,7 @@ Die Fahrtrichtung läuft der Blickrichtung hinterher, der Grip bestimmt, wie sch
 Drei Strecken, alle 21.6 m breit (`TRACK_WIDTH` in `main.js`), Abtastung alle 1.5 m, dazu die Testfläche (4.):
 
 1. **Rundkurs**: Catmull-Rom durch Kontrollpunkte, rund 1600 m, mit Rally-Abschnitt im Sumpf, Steinfeld und Furt
-   (siehe unten). Flach bis auf die zwei Dämme der Furt und den Ziel-Kicker, darum gilt `hasHeight` auch hier.
+   (siehe unten). Flach bis auf die drei Brücken und den Sprung über das Gleis, die zwei Dämme der Furt und den Ziel-Kicker, darum gilt `hasHeight` auch hier.
    - Ziel-Kicker (Wunsch: «damit man durch die Laser-Lichter fliegt», die Scanner sind inzwischen wieder ausgebaut):
      Rampe 20 m lang und 6 m hoch, Kante 20 m vor der Start-Ziel-Linie, ohne Lücke (wie der Kicker auf der Achterbahn). Davor nur 25 m gerade nach
      einer engen Kurve, weiter vorn ging nicht. Gemessen: Absprung 127–172 km/h, über den Scannern 9–17 m hoch, Landung
@@ -449,7 +450,7 @@ drüber (Brücke) … von beiden Seiten, eine Lok und zwei Wagons», dazu «Abk�
   Nachgezählt in zehn echten Rennen über den Dienst (je 76 s): 35 Fahrten über das Gleis (vorher 14), davon 6 in der ersten Runde, weil dann der
   Zug (ab 18 s) am Übergang ist.
 - Tempo, Fahrplan, Blinklicht ohne Schranken, Schild hilft nicht, Verhalten der Gegner: Wahl von Claude.
-- Gemessen: Abschnitt mit Autopilot 4.9 s statt 10.4 s. 160 Zufallsfahrten auf der Abkürzung: Leitplanke hält (3 cm). Ton nicht gehört.
+- Gemessen: Abschnitt mit Autopilot 4.9 s statt 10.4 s. Zufallsfahrten auf der Abkürzung: Leitplanke hält (3–9 cm, selten mehr, siehe «Offene Punkte»). Ton nicht gehört.
 
 ## Raketenwerfer (`js/main.js`, `js/audio.js`)
 
@@ -896,6 +897,7 @@ Turbo höher drehen (v=119) war Wunsch, vorher sank die Drehzahl beim Zünden, w
 ## Prüfen
 
 Claude kann weder hören noch mit dem Controller fahren. Darum messen und im Bericht klar sagen, was nur gemessen ist.
+Fertige Prüfskripte liegen in `tests/` (Strecken, Gegner, Zug, Dienst, öffentliche Seite). Nach Änderungen an `track.js` oder `bots.js` laufen lassen.
 
 - **Fahrphysik**: synchron in der Seite. `DS.app.placeCar(idx)`, Zustand setzen (`car.s`, `car.theta` im Arcade-Modus,
   `car.vx`, `car.vy` im Simulationsmodus), `DS.app.input` füllen, dann `DS.app.substep()` in einer Schleife.
@@ -976,6 +978,8 @@ muss die Versionsnummer erhöhen und migrieren.
 
 ## Offene Punkte
 
+- Abkürzung, zwei Eckspitzen der Leitplanke (289/209 und 311/163): In 0.4 % der Zufallsfahrten (52 von 14 324) ragt das Auto kurz 15–60 cm
+  hinein, sonst 3–9 cm. Es kommt nicht durch. Nicht behoben.
 - Zug auf dem Sprungkurs (v=126): auf dem Server geprüft, Rückmeldung vom Benutzer fehlt noch.
 - Zug und Abkürzung (v=121): vom Benutzer lokal gefahren («wahnsinn!!»). Sprung über das Gleis, dichterer Fahrplan, leisere Hupe, dritter Wagen (v=123), Nebelfetzen (v=124):
   auf dem Server geprüft, eine Rückmeldung von ihm fehlt noch.

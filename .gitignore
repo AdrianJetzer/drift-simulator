@@ -3,3 +3,4 @@
 blender/render/
 *.blend1
 __pycache__/
+tests/bilder/
